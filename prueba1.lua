@@ -203,6 +203,7 @@ local CONFIG = {
 	AutoFireHold = 0.05,
 	AutoFireVisible = true,
 	AutoFireAlign = 4,
+	AutoFireMethod = "Auto",
 	CountSize = 24,
 	TeamCheck = false,
 	TeamAttr = true,
@@ -305,6 +306,8 @@ S.BOX_KEYS = {
 
 S.HP_NAMES = { "Health", "health", "HP", "hp", "Vida", "vida", "CurrentHealth", "HealthValue" }
 S.MAXHP_NAMES = { "MaxHealth", "maxhealth", "MaxHP", "maxhp", "MaxHealthValue" }
+
+S.FIRE_REMOTE_WORDS = { "fire", "shoot", "attack", "swing", "trigger", "disparar", "click" }
 
 S.TEAM_ATTRS_STRONG = {
 	"Team", "team", "TEAM", "TeamName", "teamName", "TeamID", "teamID", "TeamId", "teamId",
@@ -742,7 +745,6 @@ function F.findPart(char, names)
 	return nil
 end
 
--- ===== VIDA: humanoid + atributos + valores custom =====
 local function pickNum(container, names)
 	if not container then return nil end
 	for _, n in ipairs(names) do
@@ -1798,7 +1800,8 @@ function F.findTarget()
 	end
 	local camPos = c.CFrame.Position
 	local now = os.clock()
-	local ignoreWalls = CONFIG.AimIgnoreWalls or State.CrosshairFollow
+	-- SOLO el ajuste de ignore walls decide, ya no lo fuerza el crosshair follow
+	local ignoreWalls = CONFIG.AimIgnoreWalls
 	local bias = CONFIG.AutoFire and 6 or (CONFIG.StickyBias or 1.35)
 
 	local stickyPart, stickyScore, stickyValid = nil, math.huge, false
@@ -1810,7 +1813,8 @@ function F.findTarget()
 				local sp = F.worldToScreen(p.Position)
 				if sp then
 					stickyScore = (sp - center).Magnitude
-					if stickyScore <= maxFov then
+					-- el target fijado tambien pasa por paredes
+					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.12)) then
 						stickyPart, stickyValid = p, true
 					end
 				end
@@ -1830,7 +1834,7 @@ function F.findTarget()
 		local d = (sp - center).Magnitude
 		if d > maxFov then return end
 		inFov += 1
-		if d < bestScore and (ignoreWalls or F.hasLOS(part, 0.15)) then
+		if d < bestScore and (ignoreWalls or F.hasLOS(part, 0.12)) then
 			bestScore, best, bestChar = d, part, char
 		end
 	end
@@ -2112,7 +2116,6 @@ function F.drawEntry(key, char, label, isBot)
 		if d.name.TextColor3 ~= tc then d.name.TextColor3 = tc end
 	end
 
-	-- barra de vida: humanoid o valores/atributos custom
 	local hp, maxHp = F.getHP(char)
 	local ratio = (hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or 0
 	local hc = F.healthColor(ratio)
@@ -3613,7 +3616,7 @@ verTag.BackgroundTransparency = 1
 verTag.Font = Enum.Font.GothamBold
 verTag.TextSize = 11
 verTag.TextColor3 = C.SUB
-verTag.Text = "v50.3"
+verTag.Text = "v50.4"
 verTag.ZIndex = 7
 verTag.Parent = U.main
 
@@ -4158,6 +4161,19 @@ end, 0.05, 1, 0.01, function(v) return string.format("%.2fs", v) end)
 U.autoAlignSlider = F.makeSlider(U.pageAimbot, 19, "Auto fire: margen de error", function() return CONFIG.AutoFireAlign end, function(v)
 	CONFIG.AutoFireAlign = v
 end, 1, 20, 1, function(v) return tostring(math.floor(v + 0.5)) .. " deg" end)
+
+U.autoMethodBtn = F.makeButton(U.pageAimbot, "Auto fire: metodo " .. CONFIG.AutoFireMethod, 20, 14)
+U.autoMethodBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.autoMethodBtn)
+S.FIRE_METHODS = { "Auto", "Click", "Activate", "Remote" }
+U.autoMethodBtn.MouseButton1Click:Connect(function()
+	local idx = 1
+	for i, m in ipairs(S.FIRE_METHODS) do if m == CONFIG.AutoFireMethod then idx = i end end
+	idx = idx % #S.FIRE_METHODS + 1
+	CONFIG.AutoFireMethod = S.FIRE_METHODS[idx]
+	U.autoMethodBtn.Text = "Auto fire: metodo " .. CONFIG.AutoFireMethod
+	F.notify("Auto fire: " .. CONFIG.AutoFireMethod)
+end)
 
 -- ESP
 F.makeToggle(U.pageEsp, 1, "Esp Line", function() return State.EspLine end, function(v) State.EspLine = v end)
@@ -4764,6 +4780,7 @@ function F.refreshUI()
 	pcall(F.refreshModeUI)
 	if U.partBtn then U.partBtn.Text = "Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head") end
 	if U.lineModeBtn then U.lineModeBtn.Text = "Line: " .. CONFIG.LineMode end
+	if U.autoMethodBtn then U.autoMethodBtn.Text = "Auto fire: metodo " .. CONFIG.AutoFireMethod end
 	if U.spinSlider then U.spinSlider.row.Visible = State.Spin end
 	if U.magnetTypeBtn then
 		U.magnetTypeBtn.Text = "Magnet type: " .. CONFIG.MagnetTipo
@@ -4848,6 +4865,10 @@ function F.applyConfig(data)
 	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
+
+	local okFm = false
+	for _, v in ipairs(S.FIRE_METHODS) do if v == CONFIG.AutoFireMethod then okFm = true end end
+	if not okFm then CONFIG.AutoFireMethod = "Auto" end
 
 	local okEng = false
 	for _, v in ipairs(S.ENGINE_ORDER) do if v == CONFIG.AimEngine then okEng = true end end
@@ -5735,7 +5756,6 @@ function F.flyStep()
 	S.flyBV.Velocity = vel
 end
 
--- rotacion eje-angulo: no sobrepasa ni se va al lado contrario
 function F.rotateCamToward(curCF, fromDir, toDir, step)
 	local axis = fromDir:Cross(toDir)
 	local dot = math.clamp(fromDir:Dot(toDir), -1, 1)
@@ -5751,7 +5771,6 @@ function F.rotateCamToward(curCF, fromDir, toDir, step)
 	return CFrame.new(curCF.Position) * CFrame.fromAxisAngle(axis, s) * curCF.Rotation
 end
 
--- delta de raton en pixeles (evita pelear con la camara del juego y evita el rebote al soltar)
 function F.mouseAimApply(c, curCF, targetPos, alpha)
 	if typeof(mousemoverel) ~= "function" then return false end
 	local vp = c.ViewportSize
@@ -5819,7 +5838,6 @@ function F.camEscalate()
 	end
 end
 
--- solo cuenta fallos mientras apunta, para no escalar por mover el raton
 function F.camCheckStep(c)
 	if not S.aimActive then S.camFail = 0; S.camCheck = nil; return end
 	if not S.camCheck then return end
@@ -5839,7 +5857,73 @@ function F.camCheckStep(c)
 	if S.camFail >= 12 then F.camEscalate() end
 end
 
--- AUTO FIRE: dispara solo a lo que esta dentro del circulo FOV y visible
+-- ===== DISPARO (auto fire) =====
+function F.fireRemote(tool)
+	if not tool then return false end
+	local ok, descs = pcall(function() return tool:GetDescendants() end)
+	if not ok or not descs then return false end
+	for _, d in ipairs(descs) do
+		if d:IsA("RemoteEvent") then
+			local n = F.norm(d.Name)
+			for _, w in ipairs(S.FIRE_REMOTE_WORDS) do
+				if n:find(w, 1, true) then
+					if pcall(function() d:FireServer() end) then return true end
+					break
+				end
+			end
+		end
+	end
+	return false
+end
+
+function F.pressFire(hold)
+	local method = CONFIG.AutoFireMethod or "Auto"
+	local tool = F.heldTool()
+	local vp = F.getViewport()
+	local x = math.floor(vp.X * 0.5)
+	local y = math.floor(vp.Y * 0.5)
+
+	local function viaActivate()
+		if tool then pcall(function() tool:Activate() end) end
+	end
+
+	local function viaClick()
+		if typeof(mouse1press) == "function" and typeof(mouse1release) == "function" then
+			if pcall(mouse1press) then
+				task.spawn(function()
+					task.wait(hold)
+					pcall(mouse1release)
+				end)
+				return true
+			end
+		end
+		if typeof(mouse1click) == "function" then
+			if pcall(mouse1click) then return true end
+		end
+		if pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+		end) then
+			task.spawn(function()
+				task.wait(hold)
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+				end)
+			end)
+			return true
+		end
+		return false
+	end
+
+	if method == "Activate" then viaActivate(); return end
+	if method == "Click" then if not viaClick() then viaActivate() end; return end
+	if method == "Remote" then if not F.fireRemote(tool) then viaActivate() end; return end
+
+	-- Auto: input real + Activate + remote, para cubrir todos los casos
+	local fired = viaClick()
+	viaActivate()
+	if not fired then F.fireRemote(tool) end
+end
+
 function F.autoFireStep(target, alignDeg)
 	if not CONFIG.AutoFire or not State.Aimbot then return end
 	if (S.autoFireNext or 0) > os.clock() then return end
@@ -5858,25 +5942,7 @@ function F.autoFireStep(target, alignDeg)
 	S.autoFireHoldUntil = now + hold
 	S.autoShots += 1
 
-	if IS_MOBILE then
-		pcall(function() tool:Activate() end)
-	else
-		local vp = F.getViewport()
-		local x, y = math.floor(vp.X * 0.5), math.floor(vp.Y * 0.5)
-		local okVim = pcall(function()
-			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-		end)
-		if okVim then
-			task.spawn(function()
-				task.wait(hold)
-				pcall(function()
-					VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-				end)
-			end)
-		else
-			pcall(function() tool:Activate() end)
-		end
-	end
+	F.pressFire(hold)
 end
 
 function F.stepRaw(dt)
@@ -6049,7 +6115,7 @@ function F.stepRaw(dt)
 			local t = "MASTER/" .. CONFIG.Mode
 			if vectored then t = t .. "/" .. (S.ENGINE_LABEL[S.camMode] or "?") end
 			if F.isMaxSpeed() then t = t .. " [LOCK]" end
-			if CONFIG.AutoFire then t = t .. " [AF]" end
+			if CONFIG.AutoFire then t = t .. " [AF:" .. CONFIG.AutoFireMethod .. "]" end
 			if vectored and CONFIG.AimMode == "OnShoot" and not CONFIG.AutoFire then
 				t = t .. (firing and " [shoot]" or " [wait]")
 			end
@@ -6094,7 +6160,6 @@ function F.stepRaw(dt)
 
 	S.aimPos = targetPos
 
-	-- suavizado del punto de mira solo para la camara (mata el jitter de red)
 	local engine = S.camMode
 	if S.camAimChar ~= target or not S.camAimPos then
 		S.camAimChar = target
@@ -6139,7 +6204,6 @@ function F.stepRaw(dt)
 	if vectored then alpha = math.min(1, alpha * 1.6) end
 	if snap then alpha = 1 end
 
-	-- enganche firme al llegar cerca: evita el temblor residual
 	local step
 	if ang < math.rad(2.5) then
 		step = ang
@@ -6209,7 +6273,7 @@ if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[Flexzin] v50.3 loaded")
+print("[Flexzin] v50.4 loaded")
 
 ENV.FlexzinUnload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FlexzinStep") end)
