@@ -304,8 +304,14 @@ S.BOX_KEYS = {
 	"LeftHand", "RightHand", "LeftLowerArm", "RightLowerArm",
 }
 
-S.HP_NAMES = { "Health", "health", "HP", "hp", "Vida", "vida", "CurrentHealth", "HealthValue" }
-S.MAXHP_NAMES = { "MaxHealth", "maxhealth", "MaxHP", "maxhp", "MaxHealthValue" }
+S.HP_NAMES = {
+	"Health", "health", "HEALTH", "HP", "hp", "Hp", "Vida", "vida",
+	"CurrentHealth", "currentHealth", "HealthValue", "HitPoints",
+}
+S.MAXHP_NAMES = {
+	"MaxHealth", "maxHealth", "maxhealth", "MaxHP", "maxHp", "maxhp",
+	"MaxHealthValue", "HealthMax", "VidaMax", "MaxVida",
+}
 
 S.FIRE_REMOTE_WORDS = { "fire", "shoot", "attack", "swing", "trigger", "disparar", "click" }
 
@@ -749,11 +755,13 @@ local function pickNum(container, names)
 	if not container then return nil end
 	for _, n in ipairs(names) do
 		local o, v = pcall(function() return container:GetAttribute(n) end)
-		if o and typeof(v) == "number" then return { obj = container, key = n, attr = true } end
+		if o and v ~= nil and tonumber(v) then return { obj = container, key = n, attr = true } end
 	end
 	for _, n in ipairs(names) do
 		local c = container:FindFirstChild(n)
-		if c and (c:IsA("NumberValue") or c:IsA("IntValue")) then return { obj = c, attr = false } end
+		if c and (c:IsA("NumberValue") or c:IsA("IntValue") or c:IsA("StringValue")) then
+			if tonumber(c.Value) then return { obj = c, attr = false } end
+		end
 	end
 	return nil
 end
@@ -762,51 +770,65 @@ local function readPick(p)
 	if not p or not p.obj or not p.obj.Parent then return nil end
 	if p.attr then
 		local o, v = pcall(function() return p.obj:GetAttribute(p.key) end)
-		if o and typeof(v) == "number" then return v end
+		if o then return tonumber(v) end
 		return nil
 	end
-	return p.obj.Value
+	return tonumber(p.obj.Value)
+end
+
+local function hpContainers(char)
+	local t = { char }
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum then t[#t + 1] = hum end
+	local plr = Players:GetPlayerFromCharacter(char)
+	if plr then
+		t[#t + 1] = plr
+		local ls = plr:FindFirstChild("leaderstats")
+		if ls then t[#t + 1] = ls end
+	end
+	for _, n in ipairs({ "leaderstats", "Stats", "stats", "Values", "values", "Data", "DataValues" }) do
+		local f = char:FindFirstChild(n)
+		if f then t[#t + 1] = f end
+	end
+	return t
 end
 
 function F.hpRecord(char)
-	local rec = { t = os.clock() }
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local hpP = pickNum(char, S.HP_NAMES)
-	local mxP = pickNum(char, S.MAXHP_NAMES)
-	if not (hpP and mxP) and hum then
-		hpP = hpP or pickNum(hum, S.HP_NAMES)
-		mxP = mxP or pickNum(hum, S.MAXHP_NAMES)
+	local rec = { t = os.clock(), srcs = {}, ok = true }
+	rec.hum = char:FindFirstChildOfClass("Humanoid")
+	for _, cont in ipairs(hpContainers(char)) do
+		local hp = pickNum(cont, S.HP_NAMES)
+		if hp then
+			rec.srcs[#rec.srcs + 1] = { hp = hp, mx = pickNum(cont, S.MAXHP_NAMES) }
+		end
 	end
-	if hpP and mxP then
-		rec.mode, rec.hp, rec.mx, rec.ok = "custom", hpP, mxP, true
-	elseif hum and hum.MaxHealth > 0 then
-		rec.mode, rec.hum, rec.ok = "hum", hum, true
-	else
-		rec.ok = false
-	end
+	if not rec.hum and #rec.srcs == 0 then rec.ok = false end
 	S.hpCache[char] = rec
 	return rec
 end
 
+-- elige la fuente que de verdad baja: humanoid dañado > custom dañado > humanoid lleno > custom lleno
 function F.getHP(char)
+	if not char or not char.Parent then return nil end
 	local rec = S.hpCache[char]
-	if not rec or os.clock() - rec.t > 0.5 then rec = F.hpRecord(char) end
-	if not rec.ok then return nil end
-	local h, m
-	if rec.mode == "hum" then
-		if not rec.hum.Parent then S.hpCache[char] = nil; return nil end
-		h, m = rec.hum.Health, rec.hum.MaxHealth
-	else
-		h, m = readPick(rec.hp), readPick(rec.mx)
-		if not h or not m then
-			rec = F.hpRecord(char)
-			if not rec.ok then return nil end
-			if rec.mode == "hum" then h, m = rec.hum.Health, rec.hum.MaxHealth
-			else h, m = readPick(rec.hp), readPick(rec.mx) end
+	if not rec or os.clock() - rec.t > 1 then rec = F.hpRecord(char) end
+	if not rec or not rec.ok then return nil end
+	local hum = rec.hum
+	if hum and not hum.Parent then hum = nil end
+	local bH, bM, bScore = nil, nil, -1
+	if hum and hum.MaxHealth > 0 then
+		bH, bM, bScore = hum.Health, hum.MaxHealth, (hum.Health < hum.MaxHealth - 0.01) and 3 or 1
+	end
+	for _, s in ipairs(rec.srcs) do
+		local h = readPick(s.hp)
+		local m = readPick(s.mx) or (hum and hum.MaxHealth)
+		if h and m and m > 0 then
+			local score = (h < m - 0.01) and 2 or 0
+			if score > bScore then bH, bM, bScore = h, m, score end
 		end
 	end
-	if not h or not m or m <= 0 then return nil end
-	return math.clamp(h, 0, m), m
+	if not bH or not bM or bM <= 0 then return nil end
+	return math.clamp(bH, 0, bM), bM
 end
 
 function F.autoSkeleton(char)
@@ -860,12 +882,41 @@ function F.getBones(char)
 		if not a or not b or a == b then return end
 		if not a.Parent or not b.Parent then return end
 		if not a:IsA("BasePart") or not b:IsA("BasePart") then return end
+		-- descarta pares absurdos (huesos que se van a la otra punta del mapa)
+		if (a.Position - b.Position).Magnitude > 8 then return end
 		local key = a.Name .. "|" .. b.Name
 		local key2 = b.Name .. "|" .. a.Name
 		if seen[key] or seen[key2] then return end
 		seen[key] = true
 		bones[#bones + 1] = { a, b }
 	end
+
+	-- 1) rig conocido: pares canonicos, limpios y sin cruzados
+	local rig = nil
+	if char:FindFirstChild("UpperTorso") or char:FindFirstChild("LowerTorso") then
+		rig = S.SKEL_R15
+	elseif char:FindFirstChild("Torso") then
+		rig = S.SKEL_R6
+	end
+	if rig then
+		local hits = 0
+		for _, pr in ipairs(rig) do
+			local a, b = char:FindFirstChild(pr[1]), char:FindFirstChild(pr[2])
+			if a and b then
+				add(a, b)
+				hits += 1
+			end
+		end
+		if hits >= 3 then
+			table.sort(bones, function(x, y)
+				return (x[1].Name .. "|" .. x[2].Name) < (y[1].Name .. "|" .. y[2].Name)
+			end)
+			return bones
+		end
+		bones, seen = {}, {}
+	end
+
+	-- 2) rig custom: joints reales, sin accesorios ni tools
 	local function jointPass(strict)
 		for _, m in ipairs(char:GetDescendants()) do
 			if m:IsA("JointInstance") then
@@ -1800,7 +1851,6 @@ function F.findTarget()
 	end
 	local camPos = c.CFrame.Position
 	local now = os.clock()
-	-- SOLO el ajuste de ignore walls decide, ya no lo fuerza el crosshair follow
 	local ignoreWalls = CONFIG.AimIgnoreWalls
 	local bias = CONFIG.AutoFire and 6 or (CONFIG.StickyBias or 1.35)
 
@@ -1813,7 +1863,6 @@ function F.findTarget()
 				local sp = F.worldToScreen(p.Position)
 				if sp then
 					stickyScore = (sp - center).Magnitude
-					-- el target fijado tambien pasa por paredes
 					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.12)) then
 						stickyPart, stickyValid = p, true
 					end
@@ -2036,6 +2085,8 @@ function F.bodyBox(char)
 	end
 	if pts < 3 or minSX == math.huge then return nil end
 	if (maxSX - minSX) < 1 or (maxSY - minSY) < 1 then return nil end
+	-- si el jugador esta practicamente encima de la camara la caja se dispara
+	if (maxSX - minSX) > SCREEN_SIZE.X * 3 or (maxSY - minSY) > SCREEN_SIZE.Y * 3 then return nil end
 	return minSX, minSY, maxSX, maxSY
 end
 
@@ -2062,25 +2113,35 @@ function F.drawEntry(key, char, label, isBot)
 		if not minX then show = false end
 	end
 	if not show then F.hideESP(d); return end
+
+	-- caja: se suaviza el centro y el tamano por separado, con proporcion acotada y snap
 	local pad = 2
-	minX, maxX = minX - pad, maxX + pad
-	minY, maxY = minY - pad, maxY + pad
-	local rcx = (minX + maxX) * 0.5
-	local rTop, rBot = minY, maxY
+	local bw = math.max(maxX - minX, 8) + pad * 2
+	local bh = math.max(maxY - minY, 12) + pad * 2
+	local bcx, bcy = (minX + maxX) * 0.5, (minY + maxY) * 0.5
+	if bh > 18 then bw = math.clamp(bw, bh * 0.30, bh * 0.95) end
+	bw = math.min(bw, SCREEN_SIZE.X * 1.15)
+	bh = math.min(bh, SCREEN_SIZE.Y * 1.15)
+	bcx = math.clamp(bcx, 2 - bw * 0.5, SCREEN_SIZE.X - 2 + bw * 0.5)
+	bcy = math.clamp(bcy, 2 - bh * 0.5, SCREEN_SIZE.Y - 2 + bh * 0.5)
 	if not d.sm then
-		d.sm = { minX, minY, maxX, maxY }
+		d.sm = { bcx, bcy, bw, bh }
 	else
-		local k = math.clamp((T.dt or 1 / 60) * 28, 0, 1)
-		d.sm[1] = d.sm[1] + (minX - d.sm[1]) * k
-		d.sm[2] = d.sm[2] + (minY - d.sm[2]) * k
-		d.sm[3] = d.sm[3] + (maxX - d.sm[3]) * k
-		d.sm[4] = d.sm[4] + (maxY - d.sm[4]) * k
+		local jump = math.abs(bcx - d.sm[1]) + math.abs(bcy - d.sm[2])
+			+ math.abs(bw - d.sm[3]) + math.abs(bh - d.sm[4])
+		local k = jump > 240 and 1 or math.clamp((T.dt or 1 / 60) * 24, 0, 1)
+		d.sm[1] = d.sm[1] + (bcx - d.sm[1]) * k
+		d.sm[2] = d.sm[2] + (bcy - d.sm[2]) * k
+		d.sm[3] = d.sm[3] + (bw - d.sm[3]) * k
+		d.sm[4] = d.sm[4] + (bh - d.sm[4]) * k
 	end
-	minX, minY, maxX, maxY = d.sm[1], d.sm[2], d.sm[3], d.sm[4]
-	local width = math.max(maxX - minX, 1)
-	local height = math.max(maxY - minY, 1)
-	local cx = (minX + maxX) * 0.5
-	local left, right, topY, botY = minX, maxX, minY, maxY
+	local width = math.max(d.sm[3], 1)
+	local height = math.max(d.sm[4], 1)
+	local cx = d.sm[1]
+	local left, right = d.sm[1] - width * 0.5, d.sm[1] + width * 0.5
+	local topY, botY = d.sm[2] - height * 0.5, d.sm[2] + height * 0.5
+	local rcx, rTop, rBot = cx, topY, botY
+
 	local role = nil
 	if State.EspRoles and not isBot and typeof(key) == "Instance" and key:IsA("Player") then
 		role = F.getRoleCached(key)
@@ -2169,20 +2230,24 @@ function F.drawEntry(key, char, label, isBot)
 	local used = 0
 	if State.EspSkeleton and hum then
 		local bones = F.getBonesCached(char)
+		local maxBoneLen = math.max(SCREEN_SIZE.X, SCREEN_SIZE.Y) * 0.85
 		for _, b in ipairs(bones) do
 			local p0, p1 = b[1], b[2]
 			if p0.Parent and p1.Parent then
 				local sa = F.worldToScreen(p0.Position)
 				local sb = F.worldToScreen(p1.Position)
-				if sa and sb and (sa - sb).Magnitude > 2 then
-					used += 1
-					local l = d.skel[used]
-					if not l then l = F.newLine(); d.skel[used] = l end
-					l.BackgroundTransparency = 0
-					if l.BackgroundColor3 ~= boxCol then l.BackgroundColor3 = boxCol end
-					l.ZIndex = 3
-					F.setLine(l, sa, sb, 1)
-					l.Visible = true
+				if sa and sb then
+					local seg = (sa - sb).Magnitude
+					if seg > 2 and seg < maxBoneLen then
+						used += 1
+						local l = d.skel[used]
+						if not l then l = F.newLine(); d.skel[used] = l end
+						l.BackgroundTransparency = 0
+						if l.BackgroundColor3 ~= boxCol then l.BackgroundColor3 = boxCol end
+						l.ZIndex = 3
+						F.setLine(l, sa, sb, 1)
+						l.Visible = true
+					end
 				end
 			end
 		end
@@ -3616,7 +3681,7 @@ verTag.BackgroundTransparency = 1
 verTag.Font = Enum.Font.GothamBold
 verTag.TextSize = 11
 verTag.TextColor3 = C.SUB
-verTag.Text = "v50.4"
+verTag.Text = "v50.5"
 verTag.ZIndex = 7
 verTag.Parent = U.main
 
@@ -5918,7 +5983,6 @@ function F.pressFire(hold)
 	if method == "Click" then if not viaClick() then viaActivate() end; return end
 	if method == "Remote" then if not F.fireRemote(tool) then viaActivate() end; return end
 
-	-- Auto: input real + Activate + remote, para cubrir todos los casos
 	local fired = viaClick()
 	viaActivate()
 	if not fired then F.fireRemote(tool) end
@@ -6273,7 +6337,7 @@ if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[Flexzin] v50.4 loaded")
+print("[Flexzin] v50.5 loaded")
 
 ENV.FlexzinUnload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FlexzinStep") end)
