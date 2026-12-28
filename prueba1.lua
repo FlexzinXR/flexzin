@@ -3421,13 +3421,13 @@ end)
 
 -- ==================== UI ====================
 L.BTN_H = IS_MOBILE and 54 or 50
-L.SIDEBAR_W = IS_MOBILE and 172 or 224
+L.SIDEBAR_W = IS_MOBILE and 196 or 268
 L.TOPBAR_H = IS_MOBILE and 54 or 50
 L.TITLE_H = IS_MOBILE and 70 or 74
 L.SEC_H = IS_MOBILE and 34 or 36
 L.SLIDER_H = IS_MOBILE and 70 or 66
-L.MENU_W = IS_MOBILE and 620 or 1220
-L.COL_GAP = 30
+L.MENU_W = IS_MOBILE and 780 or 1580
+L.COL_GAP = 34
 L.ROWS = 10
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
@@ -3995,8 +3995,8 @@ F.regLine(sideDiv)
 
 local versionLbl = Instance.new("TextLabel")
 versionLbl.AnchorPoint = Vector2.new(0, 1)
-versionLbl.Position = UDim2.new(0, 16, 1, -12)
-versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 26, 14)
+versionLbl.Position = UDim2.new(0, 12, 1, -12)
+versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 24, 14)
 versionLbl.BackgroundTransparency = 1
 versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
@@ -4033,14 +4033,14 @@ U.pageTitle.Parent = U.content
 F.regTxt(U.pageTitle, C.TEXT, C.TEXT_L)
 
 U.optCount = Instance.new("TextLabel")
-U.optCount.AnchorPoint = Vector2.new(1, 0)
-U.optCount.Position = UDim2.new(1, -24, 0, IS_MOBILE and 46 or 48)
-U.optCount.Size = UDim2.fromOffset(110, 16)
+U.optCount.AnchorPoint = Vector2.new(0.5, 0)
+U.optCount.Position = UDim2.new(0.5, 0, 0, IS_MOBILE and 46 or 48)
+U.optCount.Size = UDim2.fromOffset(200, 16)
 U.optCount.BackgroundTransparency = 1
 U.optCount.Font = Enum.Font.GothamMedium
 U.optCount.TextSize = 11
 U.optCount.TextColor3 = C.SUB
-U.optCount.TextXAlignment = Enum.TextXAlignment.Right
+U.optCount.TextXAlignment = Enum.TextXAlignment.Center
 U.optCount.Text = "0 options"
 U.optCount.ZIndex = 9
 U.optCount.Parent = U.content
@@ -4184,15 +4184,15 @@ function F.makeTab(name, order, icon, label, single)
 	lbl.Parent = holder
 	F.regSub(lbl)
 
-	local holder = Instance.new("Frame")
-	holder.Position = UDim2.fromOffset(0, L.TITLE_H)
-	holder.Size = UDim2.new(1, 0, 1, -L.TITLE_H)
-	holder.BackgroundTransparency = 1
-	holder.Visible = false
-	holder.ZIndex = 8
-	holder.Parent = U.content
+	local pageHolder = Instance.new("Frame")
+	pageHolder.Position = UDim2.fromOffset(0, L.TITLE_H)
+	pageHolder.Size = UDim2.new(1, 0, 1, -L.TITLE_H)
+	pageHolder.BackgroundTransparency = 1
+	pageHolder.Visible = false
+	pageHolder.ZIndex = 8
+	pageHolder.Parent = U.content
 
-	local page = { name = name, frame = holder, cols = single and 1 or 2 }
+	local page = { name = name, frame = pageHolder, cols = single and 1 or 2 }
 
 	local function mkCol(posX, sizeW)
 		local sc = Instance.new("ScrollingFrame")
@@ -4205,7 +4205,7 @@ function F.makeTab(name, order, icon, label, single)
 		sc.CanvasSize = UDim2.new()
 		pcall(function() sc.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
 		sc.ZIndex = 8
-		sc.Parent = holder
+		sc.Parent = pageHolder
 		local lay = Instance.new("UIListLayout")
 		lay.Padding = UDim.new(0, 0)
 		lay.SortOrder = Enum.SortOrder.LayoutOrder
@@ -5722,7 +5722,7 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local margin = IS_MOBILE and 10 or 40
+	local margin = IS_MOBILE and 10 or 36
 	local fit = math.min((vp.X - margin) / L.MENU_W, (vp.Y - margin - TOPBAR) / L.menuH)
 	local scale = math.clamp(fit, 0.30, 1.05)
 	if IS_MOBILE then scale = math.min(scale, 0.98) end
