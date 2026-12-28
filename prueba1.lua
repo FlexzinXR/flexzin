@@ -242,6 +242,7 @@ local CONFIG = {
 	Stealth = true,
 	EspColor = Color3.fromRGB(10, 132, 255),
 	EspDistance = 500,
+	EspPrecise = true,
 	LineMode = "Top",
 	LineThickness = 1,
 	HitboxExpand = 1.6,
@@ -394,6 +395,7 @@ S.disc = {}
 
 S.charPartsCache = setmetatable({}, { __mode = "k" })
 S.bonesCache     = setmetatable({}, { __mode = "k" })
+S.boxPartsCache  = setmetatable({}, { __mode = "k" })
 S.losCache       = setmetatable({}, { __mode = "k" })
 S.roleCache      = setmetatable({}, { __mode = "k" })
 S.hpCache        = setmetatable({}, { __mode = "k" })
@@ -467,7 +469,7 @@ S.hookKeys = {}
 S.cands = {}
 S.candSort = {}
 S.candSortN = 0
-S.espAcc = 0
+S.scrBuf = {}
 S.hlUsed = 0
 S.statusT = 0
 S.wpnT = 0
@@ -657,7 +659,6 @@ function F.hookVerify()
 	end
 	if S.directHooksOK and S.raycastHook and Workspace.Raycast == S.raycastHook then intact = true end
 	if intact then return end
-	-- limpiar antes de reinstalar: evita apilar capas de hooks
 	pcall(F.removeSilentHooks)
 	pcall(F.installSilentHooks)
 end
@@ -788,14 +789,34 @@ function F.calibrateGui()
 	if math.abs(SCREEN_SIZE.Y - prevY) > 0.5 then pcall(F.refreshFov) end
 end
 
-function F.worldToScreen(pos)
+-- ============ PROYECCION RAPIDA (base del ESP preciso) ============
+-- Sin pcall ni WorldToScreenPoint: matematica de camara en Lua puro.
+local camBasis = { cf = CFrame.new(), fov = 70, w = 1280, h = 720 }
+
+function F.updateCamBasis()
 	local c = F.getCam()
-	if not c then return nil end
-	local ok, s = pcall(c.WorldToScreenPoint, c, pos)
-	if ok and s.Z > 0 then
-		return Vector2.new(s.X - GUI_OFF.X, s.Y - GUI_OFF.Y)
-	end
-	return nil
+	if not c then return false end
+	camBasis.cf = c.CFrame
+	camBasis.fov = c.FieldOfView
+	camBasis.w = SCREEN_SIZE.X
+	camBasis.h = SCREEN_SIZE.Y
+	return true
+end
+
+function F.worldToScreen(pos)
+	local rel = camBasis.cf:PointToObjectSpace(pos)
+	local z = -rel.Z
+	if z <= 0.02 then return nil end
+	local inv = 1 / z
+	local tanY = math.tan(math.rad(camBasis.fov) * 0.5)
+	if tanY < 1e-4 then tanY = 1e-4 end
+	local aspect = camBasis.w / math.max(camBasis.h, 1)
+	local nx = (rel.X * inv) / (tanY * aspect)
+	local ny = (rel.Y * inv) / tanY
+	return Vector2.new(
+		(0.5 + nx * 0.5) * camBasis.w - GUI_OFF.X,
+		(0.5 - ny * 0.5) * camBasis.h - GUI_OFF.Y
+	)
 end
 
 function F.mouseAbs()
@@ -1209,6 +1230,23 @@ function F.charParts(char)
 	return list
 end
 
+-- cache de partes para el box (evita 13 FindFirstChild por frame)
+function F.boxPartList(char)
+	local e = S.boxPartsCache[char]
+	local now = os.clock()
+	if e and now - e.t < 1 then return e.list end
+	local list = {}
+	for _, key in ipairs(S.BOX_KEYS) do
+		local p = char:FindFirstChild(key)
+		if p and p:IsA("BasePart") and p.Transparency < 1 then
+			list[#list + 1] = p
+			if key == "Head" then list.head = p end
+		end
+	end
+	S.boxPartsCache[char] = { t = now, list = list }
+	return list
+end
+
 local function resolvePlayer(p)
 	if typeof(p) ~= "Instance" then return nil end
 	if p:IsA("Player") then return p end
@@ -1392,6 +1430,7 @@ F.bind(Players.PlayerRemoving, function(p)
 	if ch then
 		S.charPartsCache[ch] = nil
 		S.bonesCache[ch] = nil
+		S.boxPartsCache[ch] = nil
 		S.hpCache[ch] = nil
 	end
 end)
@@ -2109,7 +2148,6 @@ function F.findTarget()
 		end
 	end
 
-	-- Recolecta candidatos por distancia en pantalla, LOS solo al mejor
 	local cands = S.cands
 	local n = 0
 	local total, inFov = 0, 0
@@ -2299,6 +2337,7 @@ function F.fadeIn(d)
 	F.tween(d.hpFill, { BackgroundTransparency = 0 }, 0.18)
 end
 
+-- box preciso: proyecta las esquinas reales del cuerpo, sin pcall
 function F.bodyBox(char)
 	local minX, minY, minZ = math.huge, math.huge, math.huge
 	local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
@@ -2312,11 +2351,11 @@ function F.bodyBox(char)
 		if v.Z < minZ then minZ = v.Z end
 		if v.Z > maxZ then maxZ = v.Z end
 	end
-	for _, key in ipairs(S.BOX_KEYS) do
-		local p = char:FindFirstChild(key)
-		if p and p:IsA("BasePart") and p.Transparency < 1 then
+	local list = F.boxPartList(char)
+	for _, p in ipairs(list) do
+		if p.Parent then
 			push(p.Position)
-			if key == "Head" then
+			if p == list.head then
 				push(p.Position + Vector3.new(0, p.Size.Y * 0.5 + 0.15, 0))
 			end
 		end
@@ -2383,16 +2422,21 @@ function F.drawEntry(key, char, label, isBot)
 	local bcx, bcy = (minX + maxX) * 0.5, (minY + maxY) * 0.5
 	bcx = math.clamp(bcx, 2 - bw * 0.5, SCREEN_SIZE.X - 2 + bw * 0.5)
 	bcy = math.clamp(bcy, 2 - bh * 0.5, SCREEN_SIZE.Y - 2 + bh * 0.5)
+	-- suavizado casi instantaneo: sin lag visible, solo anti-jitter
 	if not d.sm then
 		d.sm = { bcx, bcy, bw, bh }
 	else
 		local jump = math.abs(bcx - d.sm[1]) + math.abs(bcy - d.sm[2])
 			+ math.abs(bw - d.sm[3]) + math.abs(bh - d.sm[4])
-		local k = jump > 240 and 1 or math.clamp((T.dt or 1 / 60) * 24, 0, 1)
-		d.sm[1] = d.sm[1] + (bcx - d.sm[1]) * k
-		d.sm[2] = d.sm[2] + (bcy - d.sm[2]) * k
-		d.sm[3] = d.sm[3] + (bw - d.sm[3]) * k
-		d.sm[4] = d.sm[4] + (bh - d.sm[4]) * k
+		local k = jump > 70 and 1 or math.clamp((T.dt or 1 / 60) * 60, 0.5, 1)
+		if k >= 0.999 then
+			d.sm[1], d.sm[2], d.sm[3], d.sm[4] = bcx, bcy, bw, bh
+		else
+			d.sm[1] = d.sm[1] + (bcx - d.sm[1]) * k
+			d.sm[2] = d.sm[2] + (bcy - d.sm[2]) * k
+			d.sm[3] = d.sm[3] + (bw - d.sm[3]) * k
+			d.sm[4] = d.sm[4] + (bh - d.sm[4]) * k
+		end
 	end
 	local width = math.max(d.sm[3], 1)
 	local height = math.max(d.sm[4], 1)
@@ -2490,11 +2534,22 @@ function F.drawEntry(key, char, label, isBot)
 	if State.EspSkeleton and hum then
 		local bones = F.getBonesCached(char)
 		local maxBoneLen = math.max(SCREEN_SIZE.X, SCREEN_SIZE.Y) * 0.85
+		-- proyeccion cacheada: cada parte se proyecta UNA vez por frame
+		local spb = S.scrBuf
+		for k in pairs(spb) do spb[k] = nil end
+		local function scr(p)
+			local v = spb[p]
+			if v == nil then
+				v = F.worldToScreen(p.Position) or false
+				spb[p] = v
+			end
+			return v or nil
+		end
 		for _, b in ipairs(bones) do
 			local p0, p1 = b[1], b[2]
 			if p0.Parent and p1.Parent then
-				local sa = F.worldToScreen(p0.Position)
-				local sb = F.worldToScreen(p1.Position)
+				local sa = scr(p0)
+				local sb = scr(p1)
 				if sa and sb then
 					local seg = (sa - sb).Magnitude
 					if seg > 2 and seg < maxBoneLen then
@@ -2514,7 +2569,7 @@ function F.drawEntry(key, char, label, isBot)
 	for i = used + 1, #d.skel do d.skel[i].Visible = false end
 	if State.EspHighlight and not CONFIG.StreamMode then
 		local already = d.hl.Enabled
-		if already or (S.hlUsed or 0) < 22 then
+		if already or (S.hlUsed or 0) < 24 then
 			if d.hl.Adornee ~= char then d.hl.Adornee = char end
 			if d.hl.FillColor ~= col then
 				d.hl.FillColor = col
@@ -2544,6 +2599,7 @@ end
 function F.updateESP()
 	local c = F.getCam()
 	if not c then return end
+	F.updateCamBasis()
 	espFolder.Visible = not CONFIG.StreamMode
 	S.hlUsed = 0
 	if not State.EspMaster then
@@ -3140,6 +3196,7 @@ function F.drawGhostMarker()
 	local char = g.char
 	local c = F.getCam()
 	if not CONFIG.GhostMarker or not char or not char.Parent or not c then hide(); return end
+	F.updateCamBasis()
 
 	local function seg(a, b)
 		idx += 1
@@ -4132,6 +4189,7 @@ F.bind(LocalPlayer.CharacterAdded, function(c)
 	if c then
 		S.charPartsCache[c] = nil
 		S.bonesCache[c] = nil
+		S.boxPartsCache[c] = nil
 		S.hpCache[c] = nil
 	end
 	pcall(F.updateFilter)
@@ -4476,7 +4534,7 @@ function F.crosshairStep(dt)
 	if not S.crossPos then
 		S.crossPos = goal
 	else
-		local k = math.clamp((dt or 1 / 60) * 16, 0, 1)
+		local k = math.clamp((dt or 1 / 60) * 22, 0, 1)
 		S.crossPos = S.crossPos:Lerp(goal, k)
 	end
 	U.crosshair.Position = UDim2.fromOffset(
@@ -4747,7 +4805,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.2"
+versionLbl.Text = "FEKAS0 1.2.3"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -7623,6 +7681,8 @@ function F.stepRaw(dt)
 	if not c or not c.Parent then return end
 	local vp = c.ViewportSize
 	if vp.X < 1 or vp.Y < 1 then return end
+	-- una sola actualizacion de camara por frame: todo el ESP y el aim usan la misma base
+	F.updateCamBasis()
 
 	pcall(F.camCheckStep, c)
 	pcall(F.animStep, dt)
@@ -7692,17 +7752,15 @@ function F.stepRaw(dt)
 	if State.Immortal then pcall(F.immortalStep) end
 	if State.Hitbox then pcall(F.hitboxStep, dt) end
 
+	-- ESP cada frame; solo cae a la mitad si el frame se esta yendo al carajo
+	S.espSkip += 1
 	local needEsp = true
 	if State.Optimizer and F.optLevel() == "Max" then
-		S.espSkip += 1
+		needEsp = (S.espSkip % 2 == 0)
+	elseif dt > 0.055 then
 		needEsp = (S.espSkip % 2 == 0)
 	end
-	-- ESP con limite de frecuencia: menos instancias por frame = menos crashes
-	S.espAcc += dt
-	local espStep = IS_MOBILE and 0.045 or 0.03
-	if #Players:GetPlayers() > 14 then espStep += 0.02 end
-	if needEsp and S.espAcc >= espStep then
-		S.espAcc = 0
+	if needEsp then
 		local o1, e1 = pcall(F.updateESP)
 		if not o1 then F.noteErr(e1) end
 	end
@@ -7967,7 +8025,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.2 loaded")
+print("[FEKAS0] v1.2.3 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
