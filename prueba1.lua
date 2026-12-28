@@ -302,6 +302,7 @@ local State = {
 	Crosshair = false,
 	CrosshairFollow = true,
 	CrosshairShiftLock = false,
+	Ghost = false, GhostHud = false,
 }
 
 S.NECK = { "UpperTorso", "Torso", "Chest", "Spine", "HumanoidRootPart" }
@@ -427,6 +428,8 @@ S.pierceDepth = 0
 S.losInside = false
 
 S.bypassT, S.jitT, S.jit = 0, 0, 0
+
+S.ghost = nil
 
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
@@ -2656,6 +2659,84 @@ function F.noclipStep(dt)
 	end
 end
 
+-- GHOST
+function F.ghostOn()
+	if S.ghost then return end
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not char or not hrp then
+		State.Ghost = false
+		pcall(F.ghostRender)
+		return
+	end
+	local clone = char:Clone()
+	clone.Name = "FEKAS0Ghost"
+	for _, d in ipairs(clone:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			pcall(function() d.CanQuery = false end)
+			pcall(function() d.CanTouch = false end)
+		elseif d:IsA("Humanoid") then
+			pcall(function() d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
+		end
+	end
+	clone.Parent = Workspace
+	local hl = Instance.new("Highlight")
+	hl.FillColor = C.ACCENT
+	hl.OutlineColor = C.ACCENT_L
+	hl.FillTransparency = 0.3
+	hl.OutlineTransparency = 0
+	pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
+	hl.Parent = clone
+
+	local saved = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then
+			saved[d] = { tr = d.Transparency, cc = d.CanCollide }
+			d.Transparency = 1
+			d.CanCollide = false
+		end
+	end
+	S.ghost = { char = char, clone = clone, hl = hl, saved = saved, cf = hrp.CFrame }
+end
+
+function F.ghostOff()
+	local g = S.ghost
+	S.ghost = nil
+	if not g then return end
+	if g.hl then pcall(function() g.hl:Destroy() end) end
+	if g.clone then pcall(function() g.clone:Destroy() end) end
+	if g.char and g.char.Parent then
+		for part, s in pairs(g.saved) do
+			if part and part.Parent then
+				pcall(function() part.Transparency = s.tr end)
+				pcall(function() part.CanCollide = s.cc end)
+			end
+		end
+		local hrp = g.char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.CFrame = g.cf
+			pcall(function()
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+		local hum = g.char:FindFirstChildOfClass("Humanoid")
+		if hum then hum.PlatformStand = false end
+	end
+end
+
+function F.setGhost(v)
+	if State.Ghost == v then
+		pcall(F.ghostRender)
+		return
+	end
+	State.Ghost = v
+	if v then pcall(F.ghostOn) else pcall(F.ghostOff) end
+	pcall(F.ghostRender)
+end
+
 -- ================= OPTIMIZER =================
 S.OPT_LEVELS = { "Soft", "Medium", "Max" }
 S.opt = {
@@ -3383,6 +3464,7 @@ function F.reloadAnimStep()
 end
 
 F.bind(LocalPlayer.CharacterAdded, function(c)
+	if S.ghost then pcall(F.ghostOff) end
 	task.wait(0.6)
 	if c then
 		S.charPartsCache[c] = nil
@@ -3398,6 +3480,9 @@ F.bind(LocalPlayer.CharacterAdded, function(c)
 	if State.Spin then F.startSpin() end
 	if State.Immortal then pcall(F.bindImmortal) end
 	if State.FastFire or State.NoReload then pcall(F.scanWeapon) end
+	if State.Ghost then
+		task.delay(1, function() if State.Ghost then pcall(F.ghostOn) end end)
+	end
 	if CONFIG.FlySafe and not State.Fly then
 		local hum = c and c:FindFirstChildOfClass("Humanoid")
 		if hum then hum.PlatformStand = false end
@@ -3421,13 +3506,13 @@ end)
 
 -- ==================== UI ====================
 L.BTN_H = IS_MOBILE and 54 or 50
-L.SIDEBAR_W = IS_MOBILE and 196 or 268
+L.SIDEBAR_W = IS_MOBILE and 210 or 300
 L.TOPBAR_H = IS_MOBILE and 54 or 50
 L.TITLE_H = IS_MOBILE and 70 or 74
 L.SEC_H = IS_MOBILE and 34 or 36
 L.SLIDER_H = IS_MOBILE and 70 or 66
-L.MENU_W = IS_MOBILE and 780 or 1580
-L.COL_GAP = 34
+L.MENU_W = IS_MOBILE and 860 or 1780
+L.COL_GAP = 40
 L.ROWS = 10
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
@@ -5068,6 +5153,13 @@ U.spinSlider.row.Visible = State.Spin
 U.tpBtn = F.makeButton(U.pageMisc, "Teleport to player", 9)
 U.tpBtn.MouseButton1Click:Connect(function() F.setTPOpen(not State.TpOpen) end)
 
+F.makeSection(U.pageMisc, 0, "Ghost", "L")
+U.ghostToggle = F.makeToggle(U.pageMisc, 10, "Ghost", function() return State.Ghost end, function(v) F.setGhost(v) end)
+F.makeToggle(U.pageMisc, 11, "Ghost: ver en pantalla", function() return State.GhostHud end, function(v)
+	State.GhostHud = v
+	pcall(F.ghostRender)
+end)
+
 F.makeSection(U.pageMisc, 0, "Magnet", "R")
 F.makeToggle(U.pageMisc, 1, "Magnet", function() return CONFIG.Magnet end, function(v)
 	CONFIG.Magnet = v
@@ -5373,6 +5465,7 @@ function F.refreshUI()
 	for _, r in ipairs(U.allSliders) do pcall(r) end
 	pcall(F.refreshFov)
 	pcall(F.refreshModeUI)
+	pcall(F.ghostRender)
 	if U.partBtn then U.partBtn.Text = "Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head") end
 	if U.lineModeBtn then U.lineModeBtn.Text = "Line: " .. CONFIG.LineMode end
 	if U.autoMethodBtn then U.autoMethodBtn.Text = "Auto fire: " .. CONFIG.AutoFireMethod end
@@ -5515,6 +5608,7 @@ function F.applyConfig(data)
 	S.crossPos = nil
 	F.setStreamMode(CONFIG.StreamMode == true)
 	if CONFIG.Bypass then pcall(F.stealthScrub) end
+	if State.Ghost then pcall(F.ghostOn) end
 	F.refreshUI()
 end
 
@@ -5603,6 +5697,109 @@ F.bind(UserInputService.InputEnded, function(i)
 		S.obDrag = false
 	end
 end)
+
+-- HUD de Ghost
+function F.ghostRender()
+	local on = State.Ghost
+	if not U.ghostHud then return end
+	U.ghostHud.Visible = State.GhostHud
+	local sw = U.ghostHudSwitch
+	if sw then
+		sw.track.BackgroundColor3 = on and C.ACCENT or C.TOG_OFF
+		sw.knob.Position = on and UDim2.new(1, -23, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		sw.knob.BackgroundColor3 = on and C.WHITE or C.KNOB_OFF
+	end
+	if U.ghostHudTitle then U.ghostHudTitle.TextColor3 = on and C.ACCENT_L or C.WHITE end
+	if U.ghostToggle and U.toggleRender[U.ghostToggle] then pcall(U.toggleRender[U.ghostToggle], false) end
+end
+
+function F.buildGhostHud()
+	if U.ghostHud then return end
+	local card = Instance.new("Frame")
+	card.Name = "GhostHud"
+	card.AnchorPoint = Vector2.new(0, 0)
+	card.Size = UDim2.fromOffset(IS_MOBILE and 160 or 178, 86)
+	card.Position = UDim2.fromOffset(22, 150 + TOPBAR)
+	card.BackgroundColor3 = Color3.fromRGB(5, 5, 7)
+	card.BackgroundTransparency = 0.04
+	card.BorderSizePixel = 0
+	card.ZIndex = 22
+	card.Visible = false
+	card.Parent = root
+	F.rounded(card, 12)
+	local st = Instance.new("UIStroke")
+	st.Color = C.ACCENT
+	st.Thickness = 1
+	st.Transparency = 0.45
+	st.Parent = card
+	F.regStroke(st)
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, 0, 0, 22)
+	title.Position = UDim2.fromOffset(0, 13)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 15
+	title.TextColor3 = C.WHITE
+	title.TextXAlignment = Enum.TextXAlignment.Center
+	title.Text = "Ghost"
+	title.ZIndex = 23
+	title.Parent = card
+	U.ghostHudTitle = title
+
+	local track = Instance.new("TextButton")
+	track.AnchorPoint = Vector2.new(0.5, 0.5)
+	track.Position = UDim2.new(0.5, 0, 0, 58)
+	track.Size = UDim2.fromOffset(48, 26)
+	track.BackgroundColor3 = C.TOG_OFF
+	track.BorderSizePixel = 0
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.ZIndex = 23
+	track.Parent = card
+	F.rounded(track, 9999)
+
+	local knob = Instance.new("Frame")
+	knob.AnchorPoint = Vector2.new(0, 0.5)
+	knob.Position = UDim2.new(0, 2, 0.5, 0)
+	knob.Size = UDim2.fromOffset(21, 21)
+	knob.BackgroundColor3 = C.KNOB_OFF
+	knob.BorderSizePixel = 0
+	knob.ZIndex = 24
+	knob.Parent = track
+	F.rounded(knob, 9999)
+
+	track.MouseButton1Click:Connect(function()
+		F.setGhost(not State.Ghost)
+		F.notify("Ghost " .. (State.Ghost and "ON" or "OFF"), State.Ghost)
+	end)
+
+	U.ghostHud = card
+	U.ghostHudSwitch = { track = track, knob = knob }
+
+	local dragging, start, origin = false, nil, nil
+	card.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging, start, origin = true, i.Position, card.Position
+		end
+	end)
+	F.bind(UserInputService.InputChanged, function(i)
+		if not dragging then return end
+		if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
+			local d = i.Position - start
+			card.Position = UDim2.fromOffset(
+				math.clamp(origin.X.Offset + d.X, 0, math.max(0, SCREEN_SIZE.X - card.AbsoluteSize.X)),
+				math.clamp(origin.Y.Offset + d.Y, 0, math.max(0, SCREEN_SIZE.Y - card.AbsoluteSize.Y))
+			)
+		end
+	end)
+	F.bind(UserInputService.InputEnded, function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+F.buildGhostHud()
 
 function F.makeFlyBtn(text, size, pos)
 	local b = Instance.new("TextButton")
@@ -5722,7 +5919,7 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local margin = IS_MOBILE and 10 or 36
+	local margin = IS_MOBILE and 10 or 30
 	local fit = math.min((vp.X - margin) / L.MENU_W, (vp.Y - margin - TOPBAR) / L.menuH)
 	local scale = math.clamp(fit, 0.30, 1.05)
 	if IS_MOBILE then scale = math.min(scale, 0.98) end
@@ -5912,6 +6109,7 @@ task.defer(function()
 	pcall(F.scanToolsFire)
 	pcall(F.recomputeDisc)
 	pcall(F.buildCrosshair)
+	pcall(F.ghostRender)
 	pcall(setThemeUI, false)
 end)
 
@@ -6687,6 +6885,7 @@ function F.stepRaw(dt)
 			tags[#tags + 1] = t
 		end
 		if CONFIG.Magnet then tags[#tags + 1] = "MAGNET " .. CONFIG.MagnetTipo end
+		if State.Ghost then tags[#tags + 1] = "GHOST" end
 		if State.Crosshair then tags[#tags + 1] = "XHAIR" end
 		if State.CrosshairShiftLock then
 			tags[#tags + 1] = S.shiftLockOn and "SHIFTLOCK LINK" or "SHIFTLOCK"
@@ -6846,6 +7045,7 @@ ENV.FEKAS0Unload = function()
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
 	pcall(F.removeSilentHooks)
 	pcall(F.camRestore)
+	pcall(F.ghostOff)
 	pcall(F.unbindImmortal)
 	pcall(F.noclipRestore)
 	pcall(F.stopSpin)
