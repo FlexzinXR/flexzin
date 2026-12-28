@@ -266,6 +266,12 @@ local CONFIG = {
 	IgnoreWallsShots = false,
 	IgnoreWallsOnlyShoot = false,
 	IgnoreWallsMax = 12,
+
+	Bypass = true,
+	BypassOrder = true,
+	BypassUnhook = true,
+	SpeedJitter = true,
+	FlySafe = true,
 }
 
 local State = {
@@ -407,6 +413,8 @@ S.autoShots = 0
 S.pierceDepth = 0
 S.losInside = false
 
+S.bypassT, S.jitT, S.jit = 0, 0, 0
+
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
 
@@ -471,9 +479,17 @@ pcall(function() wipeOld(LocalPlayer:FindFirstChildOfClass("PlayerGui")) end)
 if ENV.FlexzinGui and ENV.FlexzinGui.Parent then
 	pcall(function() ENV.FlexzinGui:Destroy() end)
 end
+if ENV.FlexzinOwned then
+	for _, o in ipairs(ENV.FlexzinOwned) do
+		if o and o.Parent then pcall(function() o:Destroy() end) end
+	end
+end
 
 local rng = Random.new()
-local STEALTH_NAMES = { "UIService", "GameUI", "Interface", "HUDService", "RobloxGui", "ScreenUI", "CoreUI" }
+local STEALTH_NAMES = {
+	"GameGui", "GameUI", "HUD", "Interface", "MainUI", "PlayerUI",
+	"UIService", "CoreUI", "ScreenUI", "HUDService", "GameHUD",
+}
 local guiName = CONFIG.Stealth and STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)] or "Flexzin"
 local FLY_NAME  = CONFIG.Stealth and "BodyVelocity" or "FlexzinFly"
 local SPIN_NAME = CONFIG.Stealth and "BodyGyro" or "FlexzinSpin"
@@ -482,7 +498,7 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = guiName
 screenGui.IgnoreGuiInset = true
 screenGui.ResetOnSpawn = false
-screenGui.DisplayOrder = 1000000
+screenGui.DisplayOrder = CONFIG.BypassOrder and rng:NextInteger(180, 780) or 1000000
 screenGui.Enabled = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui:SetAttribute("Flexzin", true)
@@ -496,6 +512,79 @@ if not screenGui.Parent then
 end
 if not screenGui.Parent then error("no se pudo parentar el ScreenGui en " .. tostring(guiParent)) end
 ENV.FlexzinGui = screenGui
+ENV.FlexzinOwned = { screenGui }
+
+-- ================= BYPASS / STEALTH =================
+function F.randomGuiName()
+	local n = STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)]
+	return n .. (rng:NextInteger(0, 1) == 0 and "" or tostring(rng:NextInteger(1, 99)))
+end
+
+function F.rerollOrder()
+	if not CONFIG.BypassOrder then return end
+	pcall(function() screenGui.DisplayOrder = rng:NextInteger(180, 780) end)
+end
+
+-- borra la huella: nombres genericos, sin atributo, sin Archivable
+function F.stealthScrub()
+	if not CONFIG.Bypass then return end
+	pcall(function() screenGui.Name = F.randomGuiName() end)
+	pcall(function() screenGui:SetAttribute("Flexzin", nil) end)
+	pcall(function() screenGui.Archivable = false end)
+	for _, o in ipairs(root:GetDescendants()) do
+		pcall(function()
+			if o:IsA("Folder") then
+				o.Name = "Folder"
+			elseif o:IsA("ScrollingFrame") or o:IsA("Frame") then
+				o.Name = "Frame"
+			elseif o:IsA("TextButton") or o:IsA("TextLabel") then
+				o.Name = "TextLabel"
+			elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
+				o.Name = "ImageLabel"
+			elseif o:IsA("UIListLayout") or o:IsA("UIPadding") or o:IsA("UICorner")
+				or o:IsA("UIStroke") or o:IsA("UIGradient") or o:IsA("UIScale")
+				or o:IsA("UITextSizeConstraint") then
+				o.Name = o.ClassName
+			end
+			o.Archivable = false
+		end)
+	end
+end
+
+-- si el juego borra o reparenta el GUI, vuelve a colgarlo
+function F.guiWatchdog()
+	if not CONFIG.Bypass then return end
+	if screenGui.Parent then return end
+	local parent = F.getGuiParent()
+	if parent then pcall(function() screenGui.Parent = parent end) end
+end
+
+-- desengancha los hooks cuando no hay nada que los necesite
+function F.hookHygiene()
+	if not CONFIG.BypassUnhook then return end
+	local need = CONFIG.Hooks or State.CrosshairShiftLock or CONFIG.IgnoreWallsShots
+	if need and not S.namecallHooked and not S.directHooksOK then
+		pcall(F.installSilentHooks)
+	elseif not need and (S.namecallHooked or S.directHooksOK) then
+		pcall(F.removeSilentHooks)
+	end
+end
+
+function F.bypassStep(dt)
+	S.bypassT += dt
+	if S.bypassT > 2 then
+		S.bypassT = 0
+		pcall(F.guiWatchdog)
+		pcall(F.hookHygiene)
+	end
+	if CONFIG.SpeedJitter then
+		S.jitT += dt
+		if S.jitT > 0.4 then
+			S.jitT = 0
+			S.jit = rng:NextNumber(-0.45, 0.45)
+		end
+	end
+end
 
 local root = Instance.new("Frame")
 root.Name = "Container"
@@ -882,7 +971,6 @@ function F.getBones(char)
 		if not a or not b or a == b then return end
 		if not a.Parent or not b.Parent then return end
 		if not a:IsA("BasePart") or not b:IsA("BasePart") then return end
-		-- descarta pares absurdos (huesos que se van a la otra punta del mapa)
 		if (a.Position - b.Position).Magnitude > 8 then return end
 		local key = a.Name .. "|" .. b.Name
 		local key2 = b.Name .. "|" .. a.Name
@@ -891,7 +979,6 @@ function F.getBones(char)
 		bones[#bones + 1] = { a, b }
 	end
 
-	-- 1) rig conocido: pares canonicos, limpios y sin cruzados
 	local rig = nil
 	if char:FindFirstChild("UpperTorso") or char:FindFirstChild("LowerTorso") then
 		rig = S.SKEL_R15
@@ -916,7 +1003,6 @@ function F.getBones(char)
 		bones, seen = {}, {}
 	end
 
-	-- 2) rig custom: joints reales, sin accesorios ni tools
 	local function jointPass(strict)
 		for _, m in ipairs(char:GetDescendants()) do
 			if m:IsA("JointInstance") then
@@ -2085,7 +2171,6 @@ function F.bodyBox(char)
 	end
 	if pts < 3 or minSX == math.huge then return nil end
 	if (maxSX - minSX) < 1 or (maxSY - minSY) < 1 then return nil end
-	-- si el jugador esta practicamente encima de la camara la caja se dispara
 	if (maxSX - minSX) > SCREEN_SIZE.X * 3 or (maxSY - minSY) > SCREEN_SIZE.Y * 3 then return nil end
 	return minSX, minSY, maxSX, maxSY
 end
@@ -2114,14 +2199,14 @@ function F.drawEntry(key, char, label, isBot)
 	end
 	if not show then F.hideESP(d); return end
 
-	-- caja: se suaviza el centro y el tamano por separado, con proporcion acotada y snap
-	local pad = 2
-	local bw = math.max(maxX - minX, 8) + pad * 2
-	local bh = math.max(maxY - minY, 12) + pad * 2
+	-- escala real: el minimo solo actua como suelo y el pad baja a 1px en cajas chicas
+	local rawW, rawH = maxX - minX, maxY - minY
+	local pad = rawH > 44 and 2 or 1
+	local bw, bh = rawW + pad * 2, rawH + pad * 2
+	if bh > 14 then bw = math.clamp(bw, bh * 0.30, bh * 0.95) end
+	bw = math.clamp(bw, 3, SCREEN_SIZE.X * 1.15)
+	bh = math.clamp(bh, 5, SCREEN_SIZE.Y * 1.15)
 	local bcx, bcy = (minX + maxX) * 0.5, (minY + maxY) * 0.5
-	if bh > 18 then bw = math.clamp(bw, bh * 0.30, bh * 0.95) end
-	bw = math.min(bw, SCREEN_SIZE.X * 1.15)
-	bh = math.min(bh, SCREEN_SIZE.Y * 1.15)
 	bcx = math.clamp(bcx, 2 - bw * 0.5, SCREEN_SIZE.X - 2 + bw * 0.5)
 	bcy = math.clamp(bcy, 2 - bh * 0.5, SCREEN_SIZE.Y - 2 + bh * 0.5)
 	if not d.sm then
@@ -3305,6 +3390,10 @@ F.bind(LocalPlayer.CharacterAdded, function(c)
 	if State.Spin then F.startSpin() end
 	if State.Immortal then pcall(F.bindImmortal) end
 	if State.FastFire or State.NoReload then pcall(F.scanWeapon) end
+	if CONFIG.FlySafe and not State.Fly then
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		if hum then hum.PlatformStand = false end
+	end
 end)
 
 F.bind(LocalPlayer.ChildAdded, function(c)
@@ -3317,7 +3406,9 @@ end)
 F.bind(RunService.Heartbeat, function()
 	if not State.Speed then return end
 	local hum = F.getHum()
-	if hum and hum.WalkSpeed ~= CONFIG.WalkSpeed then hum.WalkSpeed = CONFIG.WalkSpeed end
+	if not hum then return end
+	local target = CONFIG.WalkSpeed + (CONFIG.SpeedJitter and (S.jit or 0) or 0)
+	if math.abs(hum.WalkSpeed - target) > 0.02 then hum.WalkSpeed = target end
 end)
 
 -- UI
@@ -3681,7 +3772,7 @@ verTag.BackgroundTransparency = 1
 verTag.Font = Enum.Font.GothamBold
 verTag.TextSize = 11
 verTag.TextColor3 = C.SUB
-verTag.Text = "v50.5"
+verTag.Text = "v50.6"
 verTag.ZIndex = 7
 verTag.Parent = U.main
 
@@ -4984,6 +5075,7 @@ function F.applyConfig(data)
 	pcall(F.buildCrosshair)
 	S.crossPos = nil
 	F.setStreamMode(CONFIG.StreamMode == true)
+	if CONFIG.Bypass then pcall(F.stealthScrub) end
 	F.refreshUI()
 end
 
@@ -5048,6 +5140,21 @@ F.makeToggle(U.pageConfig, 6.5, "Stream: keep menu visible", function() return C
 	CONFIG.StreamOnlyCheats = v
 	pcall(F.applyStreamVis)
 end)
+
+F.makeToggle(U.pageConfig, 6.7, "Bypass (sin huella de GUI)", function() return CONFIG.Bypass end, function(v)
+	CONFIG.Bypass = v
+	if v then pcall(F.stealthScrub) end
+end)
+F.makeToggle(U.pageConfig, 6.8, "Bypass: DisplayOrder aleatorio", function() return CONFIG.BypassOrder end, function(v)
+	CONFIG.BypassOrder = v
+	if v then pcall(F.rerollOrder) end
+end)
+F.makeToggle(U.pageConfig, 6.9, "Bypass: desenganchar hooks en reposo", function() return CONFIG.BypassUnhook end, function(v)
+	CONFIG.BypassUnhook = v
+	if not v then pcall(F.installSilentHooks) end
+end)
+F.makeToggle(U.pageConfig, 6.95, "Speed: valor variable (anti-cheat)", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
+F.makeToggle(U.pageConfig, 6.97, "Fly: liberar PlatformStand al morir", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
 
 U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 7)
 U.saveBtn.MouseButton1Click:Connect(function() F.saveConfig() end)
@@ -5418,6 +5525,8 @@ task.defer(function()
 	pcall(F.buildCrosshair)
 end)
 
+task.delay(3, function() pcall(F.stealthScrub) end)
+
 task.delay(1.5, function()
 	pcall(function()
 		if U.main.AbsoluteSize.X < 40 or U.main.AbsoluteSize.Y < 40 then
@@ -5530,7 +5639,9 @@ function F.installSilentHooks()
 		local function body(self, ...)
 			local m = getnamecallmethod()
 			if m == "GetMouse" then
-				if S.mouseProxy and CONFIG.Hooks and F.silentAllows() then return S.mouseProxy end
+				if S.mouseProxy and S.aimActive and CONFIG.Hooks and F.silentAllows() then
+					return S.mouseProxy
+				end
 				return S.oldNamecall(self, ...)
 			end
 
@@ -6072,6 +6183,7 @@ function F.stepRaw(dt)
 
 	pcall(F.updateFilter)
 	pcall(F.applyLayout)
+	pcall(F.bypassStep, dt)
 
 	if State.NoClip then pcall(F.noclipStep, dt) end
 	if State.Spin then
@@ -6202,6 +6314,7 @@ function F.stepRaw(dt)
 		if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
 		if State.NightSky then tags[#tags + 1] = "NIGHT" end
 		if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
+		if CONFIG.Bypass then tags[#tags + 1] = "BYPASS" end
 		U.statusLabel.Text = "FLEXZIN" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
 		U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 	end
@@ -6337,7 +6450,7 @@ if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[Flexzin] v50.5 loaded")
+print("[Flexzin] v50.6 loaded")
 
 ENV.FlexzinUnload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FlexzinStep") end)
@@ -6358,6 +6471,7 @@ ENV.FlexzinUnload = function()
 	pcall(F.stopFly)
 	pcall(function() screenGui:Destroy() end)
 	if ENV.FlexzinGui == screenGui then ENV.FlexzinGui = nil end
+	ENV.FlexzinOwned = nil
 end
 
 end, function(e)
