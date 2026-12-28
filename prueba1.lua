@@ -3420,14 +3420,15 @@ F.bind(RunService.Heartbeat, function()
 end)
 
 -- ==================== UI ====================
-L.BTN_H = IS_MOBILE and 46 or 40
-L.SIDEBAR_W = IS_MOBILE and 118 or 132
-L.TOPBAR_H = IS_MOBILE and 48 or 44
-L.TITLE_H = IS_MOBILE and 56 or 58
-L.SEC_H = IS_MOBILE and 30 or 30
-L.SLIDER_H = IS_MOBILE and 58 or 56
-L.MENU_W = IS_MOBILE and 380 or 560
-L.ROWS = 9
+L.BTN_H = IS_MOBILE and 48 or 44
+L.SIDEBAR_W = IS_MOBILE and 124 or 152
+L.TOPBAR_H = IS_MOBILE and 50 or 46
+L.TITLE_H = IS_MOBILE and 62 or 64
+L.SEC_H = IS_MOBILE and 34 or 36
+L.SLIDER_H = IS_MOBILE and 62 or 60
+L.MENU_W = IS_MOBILE and 410 or 720
+L.COL_GAP = 20
+L.ROWS = 10
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
 
@@ -3475,7 +3476,7 @@ function F.animStep(dt)
 		U.main.BackgroundTransparency = 0.04 + 0.96 * fade
 	end
 	if U.mainCorner then
-		U.mainCorner.CornerRadius = UDim.new(0, 16 + 26 * (1 - math.min(1, t * 1.5)))
+		U.mainCorner.CornerRadius = UDim.new(0, 18 + 26 * (1 - math.min(1, t * 1.5)))
 	end
 	if a.t >= 1 then
 		a.active = false
@@ -3483,7 +3484,7 @@ function F.animStep(dt)
 		if a.dir > 0 then
 			a.s = 1
 			U.main.BackgroundTransparency = 0.04
-			if U.mainCorner then U.mainCorner.CornerRadius = UDim.new(0, 16) end
+			if U.mainCorner then U.mainCorner.CornerRadius = UDim.new(0, 18) end
 		else
 			a.s = 0.62
 			U.main.BackgroundTransparency = 1
@@ -3536,7 +3537,7 @@ function F.staggerIn()
 						if d:IsA("TextLabel") then labs[#labs + 1] = d end
 					end
 					for _, d in ipairs(labs) do d.TextTransparency = 1 end
-					task.delay(0.03 + i * 0.016, function()
+					task.delay(0.03 + i * 0.014, function()
 						for _, d in ipairs(labs) do
 							if d.Parent then F.tween(d, { TextTransparency = 0 }, 0.3) end
 						end
@@ -3776,7 +3777,7 @@ U.main.ZIndex = 5
 U.main.Visible = true
 U.main.ClipsDescendants = true
 U.main.Parent = root
-F.rounded(U.main, 16)
+F.rounded(U.main, 18)
 U.mainCorner = U.main:FindFirstChildOfClass("UICorner")
 local mainStroke = F.rim(U.main, C.LINE, 0.15)
 F.regLine(mainStroke)
@@ -3807,12 +3808,12 @@ topDiv.ZIndex = 8
 topDiv.Parent = U.header
 F.regLine(topDiv)
 
-local dotSize = IS_MOBILE and 14 or 11
-local dotGap = IS_MOBILE and 8 or 7
+local dotSize = IS_MOBILE and 14 or 12
+local dotGap = IS_MOBILE and 8 or 8
 local function makeDot(col, idx)
 	local d = Instance.new("TextButton")
 	d.Size = UDim2.fromOffset(dotSize, dotSize)
-	d.Position = UDim2.fromOffset(16 + (idx - 1) * (dotSize + dotGap), (L.TOPBAR_H - dotSize) / 2)
+	d.Position = UDim2.fromOffset(18 + (idx - 1) * (dotSize + dotGap), (L.TOPBAR_H - dotSize) / 2)
 	d.BackgroundColor3 = col
 	d.BorderSizePixel = 0
 	d.Text = ""
@@ -3827,10 +3828,10 @@ local redDot = makeDot(C.RED_DOT, 1)
 local yellowDot = makeDot(C.YEL_DOT, 2)
 local greenDot = makeDot(C.GRN_DOT, 3)
 
--- título centrado
+-- título centrado sobre el panel de contenido
 local titleBox = Instance.new("Frame")
 titleBox.AnchorPoint = Vector2.new(0.5, 0)
-titleBox.Position = UDim2.new(0.5, 0, 0, 0)
+titleBox.Position = UDim2.new(0.5, L.SIDEBAR_W / 2, 0, 0)
 titleBox.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 titleBox.AutomaticSize = Enum.AutomaticSize.X
 titleBox.BackgroundTransparency = 1
@@ -3839,7 +3840,7 @@ titleBox.Parent = U.header
 local titleLay = Instance.new("UIListLayout")
 titleLay.FillDirection = Enum.FillDirection.Horizontal
 titleLay.VerticalAlignment = Enum.VerticalAlignment.Center
-titleLay.Padding = UDim.new(0, 7)
+titleLay.Padding = UDim.new(0, 8)
 titleLay.SortOrder = Enum.SortOrder.LayoutOrder
 titleLay.Parent = titleBox
 
@@ -3849,7 +3850,7 @@ brandLbl.AutomaticSize = Enum.AutomaticSize.X
 brandLbl.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 brandLbl.BackgroundTransparency = 1
 brandLbl.Font = Enum.Font.GothamBold
-brandLbl.TextSize = IS_MOBILE and 15 or 14
+brandLbl.TextSize = IS_MOBILE and 16 or 15
 brandLbl.TextColor3 = C.TEXT
 brandLbl.Text = "FEKAS0"
 brandLbl.ZIndex = 9
@@ -3862,7 +3863,7 @@ dashLbl.AutomaticSize = Enum.AutomaticSize.X
 dashLbl.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 dashLbl.BackgroundTransparency = 1
 dashLbl.Font = Enum.Font.GothamMedium
-dashLbl.TextSize = IS_MOBILE and 15 or 14
+dashLbl.TextSize = IS_MOBILE and 16 or 15
 dashLbl.TextColor3 = C.SUB
 dashLbl.Text = "—"
 dashLbl.ZIndex = 9
@@ -3875,7 +3876,7 @@ U.titleTab.AutomaticSize = Enum.AutomaticSize.X
 U.titleTab.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 U.titleTab.BackgroundTransparency = 1
 U.titleTab.Font = Enum.Font.GothamBold
-U.titleTab.TextSize = IS_MOBILE and 15 or 14
+U.titleTab.TextSize = IS_MOBILE and 16 or 15
 U.titleTab.TextColor3 = C.SUB
 U.titleTab.Text = "ESP"
 U.titleTab.ZIndex = 9
@@ -3885,17 +3886,17 @@ F.regSub(U.titleTab)
 -- X de cierre
 U.closeBtn = Instance.new("TextButton")
 U.closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-U.closeBtn.Position = UDim2.new(1, -14, 0.5, 0)
-U.closeBtn.Size = UDim2.fromOffset(IS_MOBILE and 30 or 26, IS_MOBILE and 30 or 26)
+U.closeBtn.Position = UDim2.new(1, -16, 0.5, 0)
+U.closeBtn.Size = UDim2.fromOffset(IS_MOBILE and 30 or 28, IS_MOBILE and 30 or 28)
 U.closeBtn.BackgroundColor3 = C.SEL
 U.closeBtn.BackgroundTransparency = 1
 U.closeBtn.BorderSizePixel = 0
 U.closeBtn.Font = Enum.Font.GothamBold
-U.closeBtn.TextSize = IS_MOBILE and 16 or 14
+U.closeBtn.TextSize = IS_MOBILE and 16 or 15
 U.closeBtn.TextColor3 = C.SUB
 U.closeBtn.Text = "✕"
 U.closeBtn.AutoButtonColor = false
-U.closeBtn.ZIndex = 10
+U.closeBtn.ZIndex = 11
 U.closeBtn.Parent = U.header
 F.rounded(U.closeBtn, 8)
 F.pressFx(U.closeBtn)
@@ -3910,11 +3911,11 @@ end)
 -- pill de tema
 local themePill = Instance.new("Frame")
 themePill.AnchorPoint = Vector2.new(1, 0.5)
-themePill.Position = UDim2.new(1, -48, 0.5, 0)
-themePill.Size = UDim2.fromOffset(IS_MOBILE and 62 or 56, IS_MOBILE and 28 or 24)
+themePill.Position = UDim2.new(1, -54, 0.5, 0)
+themePill.Size = UDim2.fromOffset(IS_MOBILE and 62 or 58, IS_MOBILE and 28 or 26)
 themePill.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
 themePill.BorderSizePixel = 0
-themePill.ZIndex = 9
+themePill.ZIndex = 10
 themePill.Parent = U.header
 F.rounded(themePill, 9999)
 F.regBg(themePill, Color3.fromRGB(26, 26, 31), Color3.fromRGB(228, 228, 234))
@@ -3922,31 +3923,31 @@ F.regBg(themePill, Color3.fromRGB(26, 26, 31), Color3.fromRGB(228, 228, 234))
 local sunBtn = Instance.new("TextButton")
 sunBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 sunBtn.Position = UDim2.new(0, 0.28, 0.5, 0)
-sunBtn.Size = UDim2.fromOffset(IS_MOBILE and 24 or 20, IS_MOBILE and 24 or 20)
+sunBtn.Size = UDim2.fromOffset(IS_MOBILE and 24 or 22, IS_MOBILE and 24 or 22)
 sunBtn.BackgroundColor3 = C.ACCENT
 sunBtn.BorderSizePixel = 0
 sunBtn.Font = Enum.Font.GothamBold
-sunBtn.TextSize = IS_MOBILE and 13 or 11
+sunBtn.TextSize = IS_MOBILE and 13 or 12
 sunBtn.TextColor3 = C.WHITE
 sunBtn.Text = "☀"
 sunBtn.AutoButtonColor = false
-sunBtn.ZIndex = 10
+sunBtn.ZIndex = 11
 sunBtn.Parent = themePill
 F.rounded(sunBtn, 9999)
 
 local moonBtn = Instance.new("TextButton")
 moonBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 moonBtn.Position = UDim2.new(0, 0.72, 0.5, 0)
-moonBtn.Size = UDim2.fromOffset(IS_MOBILE and 24 or 20, IS_MOBILE and 24 or 20)
+moonBtn.Size = UDim2.fromOffset(IS_MOBILE and 24 or 22, IS_MOBILE and 24 or 22)
 moonBtn.BackgroundColor3 = C.ACCENT
 moonBtn.BackgroundTransparency = 1
 moonBtn.BorderSizePixel = 0
 moonBtn.Font = Enum.Font.GothamBold
-moonBtn.TextSize = IS_MOBILE and 13 or 11
+moonBtn.TextSize = IS_MOBILE and 13 or 12
 moonBtn.TextColor3 = C.SUB
 moonBtn.Text = "☾"
 moonBtn.AutoButtonColor = false
-moonBtn.ZIndex = 10
+moonBtn.ZIndex = 11
 moonBtn.Parent = themePill
 F.rounded(moonBtn, 9999)
 
@@ -3972,15 +3973,15 @@ U.tabBar.Parent = U.main
 F.regBg(U.tabBar, C.SIDEBAR, C.SIDEBAR_L)
 
 local sideLay = Instance.new("UIListLayout")
-sideLay.Padding = UDim.new(0, 3)
+sideLay.Padding = UDim.new(0, 4)
 sideLay.SortOrder = Enum.SortOrder.LayoutOrder
 sideLay.Parent = U.tabBar
 
 local sidePad = Instance.new("UIPadding")
-sidePad.PaddingTop = UDim.new(0, 12)
-sidePad.PaddingLeft = UDim.new(0, 10)
-sidePad.PaddingRight = UDim.new(0, 10)
-sidePad.PaddingBottom = UDim.new(0, 30)
+sidePad.PaddingTop = UDim.new(0, 14)
+sidePad.PaddingLeft = UDim.new(0, 12)
+sidePad.PaddingRight = UDim.new(0, 12)
+sidePad.PaddingBottom = UDim.new(0, 34)
 sidePad.Parent = U.tabBar
 
 local sideDiv = Instance.new("Frame")
@@ -3994,8 +3995,8 @@ F.regLine(sideDiv)
 
 local versionLbl = Instance.new("TextLabel")
 versionLbl.AnchorPoint = Vector2.new(0, 1)
-versionLbl.Position = UDim2.new(0, 14, 1, -10)
-versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 24, 14)
+versionLbl.Position = UDim2.new(0, 16, 1, -12)
+versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 26, 14)
 versionLbl.BackgroundTransparency = 1
 versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
@@ -4019,11 +4020,11 @@ U.contentScale.Scale = 1
 U.contentScale.Parent = U.content
 
 U.pageTitle = Instance.new("TextLabel")
-U.pageTitle.Position = UDim2.fromOffset(20, IS_MOBILE and 14 or 12)
-U.pageTitle.Size = UDim2.new(1, -140, 0, 32)
+U.pageTitle.Position = UDim2.fromOffset(24, IS_MOBILE and 14 or 12)
+U.pageTitle.Size = UDim2.new(1, -230, 0, 36)
 U.pageTitle.BackgroundTransparency = 1
 U.pageTitle.Font = Enum.Font.GothamBold
-U.pageTitle.TextSize = IS_MOBILE and 22 or 21
+U.pageTitle.TextSize = IS_MOBILE and 23 or 22
 U.pageTitle.TextColor3 = C.TEXT
 U.pageTitle.TextXAlignment = Enum.TextXAlignment.Left
 U.pageTitle.Text = "ESP"
@@ -4033,8 +4034,8 @@ F.regTxt(U.pageTitle, C.TEXT, C.TEXT_L)
 
 U.optCount = Instance.new("TextLabel")
 U.optCount.AnchorPoint = Vector2.new(1, 0)
-U.optCount.Position = UDim2.new(1, -20, 0, IS_MOBILE and 22 or 20)
-U.optCount.Size = UDim2.fromOffset(100, 16)
+U.optCount.Position = UDim2.new(1, -24, 0, IS_MOBILE and 24 or 22)
+U.optCount.Size = UDim2.fromOffset(110, 16)
 U.optCount.BackgroundTransparency = 1
 U.optCount.Font = Enum.Font.GothamMedium
 U.optCount.TextSize = 11
@@ -4156,8 +4157,8 @@ function F.makeTab(name, order, icon, label, single)
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "ItemLabel"
-	lbl.Position = UDim2.fromOffset(40, 0)
-	lbl.Size = UDim2.new(1, -46, 1, 0)
+	lbl.Position = UDim2.fromOffset(42, 0)
+	lbl.Size = UDim2.new(1, -48, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamMedium
 	lbl.TextSize = IS_MOBILE and 13 or 12
@@ -4181,7 +4182,7 @@ function F.makeTab(name, order, icon, label, single)
 
 	local function mkCol(posX, sizeW)
 		local sc = Instance.new("ScrollingFrame")
-		sc.Position = UDim2.new(0, posX, 0, 0)
+		sc.Position = posX
 		sc.Size = sizeW
 		sc.BackgroundTransparency = 1
 		sc.BorderSizePixel = 0
@@ -4196,18 +4197,18 @@ function F.makeTab(name, order, icon, label, single)
 		lay.SortOrder = Enum.SortOrder.LayoutOrder
 		lay.Parent = sc
 		local pad = Instance.new("UIPadding")
-		pad.PaddingTop = UDim.new(0, 4)
-		pad.PaddingBottom = UDim.new(0, 16)
+		pad.PaddingTop = UDim.new(0, 6)
+		pad.PaddingBottom = UDim.new(0, 20)
 		pad.Parent = sc
 		return sc
 	end
 
 	if single then
-		page.left = mkCol(0, UDim2.new(1, 0, 1, 0))
+		page.left = mkCol(UDim2.fromOffset(0, 0), UDim2.new(1, 0, 1, 0))
 	else
-		page.left = mkCol(0, UDim2.new(0.5, -12, 1, 0))
-		page.right = mkCol(0, UDim2.new(0.5, -12, 1, 0))
-		page.right.Position = UDim2.new(0.5, 6, 0, 0)
+		local half = (L.MENU_W - L.SIDEBAR_W - L.COL_GAP) / 2
+		page.left = mkCol(UDim2.fromOffset(0, 0), UDim2.new(0, half, 1, 0))
+		page.right = mkCol(UDim2.new(0.5, L.COL_GAP / 2, 0, 0), UDim2.new(0.5, -(L.COL_GAP / 2), 1, 0))
 	end
 	page.cur = page.left
 
@@ -4228,8 +4229,8 @@ function F.makeSection(page, order, text, col)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Position = UDim2.fromOffset(20, 0)
-	l.Size = UDim2.new(1, -34, 1, 0)
+	l.Position = UDim2.fromOffset(24, 10)
+	l.Size = UDim2.new(1, -40, 1, -10)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = 11
@@ -4261,8 +4262,8 @@ function F.makeButton(page, text, order, indent)
 	F.pressFx(b)
 
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -78, 1, 0)
-	l.Position = UDim2.fromOffset(20 + (indent or 0), 0)
+	l.Size = UDim2.new(1, -86, 1, 0)
+	l.Position = UDim2.fromOffset(24 + (indent or 0), 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 14 or 13
@@ -4276,8 +4277,8 @@ function F.makeButton(page, text, order, indent)
 
 	local sep = Instance.new("Frame")
 	sep.AnchorPoint = Vector2.new(0, 1)
-	sep.Position = UDim2.new(0, 20, 1, 0)
-	sep.Size = UDim2.new(1, -40, 0, 1)
+	sep.Position = UDim2.new(0, 24, 1, 0)
+	sep.Size = UDim2.new(1, -46, 0, 1)
 	sep.BackgroundColor3 = C.LINE
 	sep.BorderSizePixel = 0
 	sep.ZIndex = 9
@@ -4304,8 +4305,8 @@ function F.makeLabelRow(page, order, text)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -40, 1, 0)
-	l.Position = UDim2.fromOffset(20, 0)
+	l.Size = UDim2.new(1, -46, 1, 0)
+	l.Position = UDim2.fromOffset(24, 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 13 or 12
@@ -4323,8 +4324,8 @@ function F.makeToggle(page, order, label, get, set)
 	local b = F.makeButton(page, label, order)
 	local ind = Instance.new("Frame")
 	ind.AnchorPoint = Vector2.new(1, 0.5)
-	ind.Position = UDim2.new(1, -18, 0.5, 0)
-	ind.Size = UDim2.fromOffset(IS_MOBILE and 42 or 38, IS_MOBILE and 24 or 21)
+	ind.Position = UDim2.new(1, -20, 0.5, 0)
+	ind.Size = UDim2.fromOffset(IS_MOBILE and 44 or 42, IS_MOBILE and 25 or 24)
 	ind.BackgroundColor3 = C.TOG_OFF
 	ind.BorderSizePixel = 0
 	ind.ZIndex = 9
@@ -4333,7 +4334,7 @@ function F.makeToggle(page, order, label, get, set)
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0, 0.5)
 	knob.Position = UDim2.new(0, 2, 0.5, 0)
-	knob.Size = UDim2.fromOffset(IS_MOBILE and 20 or 17, IS_MOBILE and 20 or 17)
+	knob.Size = UDim2.fromOffset(IS_MOBILE and 21 or 20, IS_MOBILE and 21 or 20)
 	knob.BackgroundColor3 = C.KNOB_OFF
 	knob.BorderSizePixel = 0
 	knob.ZIndex = 10
@@ -4346,7 +4347,7 @@ function F.makeToggle(page, order, label, get, set)
 		local on = get()
 		local indCol = on and C.ACCENT or C.TOG_OFF
 		local knobCol = on and C.WHITE or C.KNOB_OFF
-		local knobPos = on and UDim2.new(1, -(IS_MOBILE and 22 or 19), 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		local knobPos = on and UDim2.new(1, -(IS_MOBILE and 23 or 22), 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
 		if animate then
 			F.tween(ind, { BackgroundColor3 = indCol }, 0.16)
 			F.spring(knob, { BackgroundColor3 = knobCol, Position = knobPos }, 0.45)
@@ -4382,8 +4383,8 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	row.ZIndex = 8
 	row.Parent = parent
 	local label = Instance.new("TextLabel")
-	label.Position = UDim2.fromOffset(20, IS_MOBILE and 9 or 7)
-	label.Size = UDim2.new(1, -110, 0, 16)
+	label.Position = UDim2.fromOffset(24, IS_MOBILE and 10 or 8)
+	label.Size = UDim2.new(1, -130, 0, 16)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamMedium
 	label.TextSize = IS_MOBILE and 13 or 12
@@ -4396,8 +4397,8 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	F.regTxt(label, C.TEXT, C.TEXT_L)
 	local valueLbl = Instance.new("TextLabel")
 	valueLbl.AnchorPoint = Vector2.new(1, 0)
-	valueLbl.Position = UDim2.new(1, -20, 0, IS_MOBILE and 9 or 7)
-	valueLbl.Size = UDim2.fromOffset(80, 16)
+	valueLbl.Position = UDim2.new(1, -24, 0, IS_MOBILE and 10 or 8)
+	valueLbl.Size = UDim2.fromOffset(92, 16)
 	valueLbl.BackgroundTransparency = 1
 	valueLbl.Font = Enum.Font.GothamBold
 	valueLbl.TextSize = IS_MOBILE and 13 or 12
@@ -4409,8 +4410,8 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	F.regSub(valueLbl)
 	local track = Instance.new("Frame")
 	track.AnchorPoint = Vector2.new(0, 1)
-	track.Position = UDim2.new(0, 20, 1, -14)
-	track.Size = UDim2.new(1, -40, 0, 4)
+	track.Position = UDim2.new(0, 24, 1, -16)
+	track.Size = UDim2.new(1, -48, 0, 4)
 	track.BackgroundColor3 = C.TOG_OFF
 	track.BorderSizePixel = 0
 	track.ZIndex = 9
@@ -4427,7 +4428,7 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(0, 0, 0.5, 0)
-	knob.Size = UDim2.fromOffset(13, 13)
+	knob.Size = UDim2.fromOffset(14, 14)
 	knob.BackgroundColor3 = C.WHITE
 	knob.BorderSizePixel = 0
 	knob.ZIndex = 11
@@ -4435,8 +4436,8 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	F.rounded(knob, 9999)
 	local sep = Instance.new("Frame")
 	sep.AnchorPoint = Vector2.new(0, 1)
-	sep.Position = UDim2.new(0, 20, 1, 0)
-	sep.Size = UDim2.new(1, -40, 0, 1)
+	sep.Position = UDim2.new(0, 24, 1, 0)
+	sep.Size = UDim2.new(1, -46, 0, 1)
 	sep.BackgroundColor3 = C.LINE
 	sep.BorderSizePixel = 0
 	sep.ZIndex = 9
@@ -4497,7 +4498,7 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 			if math.abs(dx) >= math.abs(dy) then
 				mode = "slide"
 				setScroll(false)
-				F.spring(knob, { Size = UDim2.fromOffset(17, 17) }, 0.32)
+				F.spring(knob, { Size = UDim2.fromOffset(18, 18) }, 0.32)
 				setFromX(i.Position.X)
 			else
 				mode = "scroll"
@@ -4517,7 +4518,7 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 		dragging = false
 		mode = "none"
 		setScroll(true)
-		F.spring(knob, { Size = UDim2.fromOffset(13, 13) }, 0.32)
+		F.spring(knob, { Size = UDim2.fromOffset(14, 14) }, 0.32)
 	end)
 	render()
 	U.allSliders[#U.allSliders + 1] = render
@@ -4556,7 +4557,7 @@ U.pageConfig = F.makeTab("CONFIG", 7, "⚙", "Settings")
 do
 	local fLbl = Instance.new("TextLabel")
 	fLbl.LayoutOrder = 1
-	fLbl.Size = UDim2.new(1, 0, 0, 24)
+	fLbl.Size = UDim2.new(1, 0, 0, 26)
 	fLbl.BackgroundTransparency = 1
 	fLbl.Font = Enum.Font.GothamMedium
 	fLbl.TextSize = 10
@@ -4568,7 +4569,7 @@ do
 	F.regSub(fLbl)
 	local aLbl = Instance.new("TextLabel")
 	aLbl.LayoutOrder = 6
-	aLbl.Size = UDim2.new(1, 0, 0, 24)
+	aLbl.Size = UDim2.new(1, 0, 0, 26)
 	aLbl.BackgroundTransparency = 1
 	aLbl.Font = Enum.Font.GothamMedium
 	aLbl.TextSize = 10
@@ -4902,19 +4903,19 @@ function F.teleportTo(player)
 end
 
 U.tpPanel = Instance.new("Frame")
-U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 260)
+U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 280)
 U.tpPanel.Position = UDim2.fromOffset(14, 14 + TOPBAR)
 U.tpPanel.Visible = false
 U.tpPanel.ZIndex = 30
 U.tpPanel.Parent = root
-F.glassify(U.tpPanel, 12, C.BG, 0.04)
+F.glassify(U.tpPanel, 14, C.BG, 0.04)
 U.tpScale = Instance.new("UIScale")
 U.tpScale.Scale = 1
 U.tpScale.Parent = U.tpPanel
 
 local tpTitle = Instance.new("TextLabel")
-tpTitle.Size = UDim2.new(1, -70, 0, 38)
-tpTitle.Position = UDim2.fromOffset(16, 0)
+tpTitle.Size = UDim2.new(1, -70, 0, 42)
+tpTitle.Position = UDim2.fromOffset(20, 0)
 tpTitle.BackgroundTransparency = 1
 tpTitle.Font = Enum.Font.GothamBold
 tpTitle.TextSize = 15
@@ -4927,7 +4928,7 @@ F.regTextL(tpTitle)
 
 U.tpClose = Instance.new("TextButton")
 U.tpClose.AnchorPoint = Vector2.new(1, 0)
-U.tpClose.Position = UDim2.new(1, -8, 0, 7)
+U.tpClose.Position = UDim2.new(1, -10, 0, 9)
 U.tpClose.Size = UDim2.fromOffset(28, 28)
 U.tpClose.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 U.tpClose.BackgroundTransparency = 0.92
@@ -4945,8 +4946,8 @@ F.pressFx(U.tpClose)
 F.regText(U.tpClose)
 
 U.tpScroll = Instance.new("ScrollingFrame")
-U.tpScroll.Position = UDim2.fromOffset(10, 40)
-U.tpScroll.Size = UDim2.new(1, -20, 1, -50)
+U.tpScroll.Position = UDim2.fromOffset(12, 44)
+U.tpScroll.Size = UDim2.new(1, -24, 1, -56)
 U.tpScroll.BackgroundTransparency = 1
 U.tpScroll.BorderSizePixel = 0
 U.tpScroll.ScrollBarThickness = 4
@@ -5175,7 +5176,6 @@ F.makeToggle(U.pageMisc, 29, "Crosshair", function() return State.Crosshair end,
 	State.Crosshair = v
 	S.crossPos = nil
 	if U.crossShiftBtn then U.crossShiftBtn.Visible = v end
-	if U.crossShiftHint then U.crossShiftHint.Visible = v end
 	if U.crossFollowBtn then U.crossFollowBtn.Visible = v end
 	if U.crossLockBtn then U.crossLockBtn.Visible = v end
 	if U.crossGlowBtn then U.crossGlowBtn.Visible = v end
@@ -5540,13 +5540,13 @@ end
 
 -- botón flotante: círculo negro con F
 U.openBtn = Instance.new("TextButton")
-U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 54 or 48, IS_MOBILE and 54 or 48)
+U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 56 or 50, IS_MOBILE and 56 or 50)
 U.openBtn.Position = UDim2.fromOffset(16, 16 + TOPBAR)
-U.openBtn.BackgroundColor3 = Color3.fromRGB(6, 6, 8)
+U.openBtn.BackgroundColor3 = Color3.fromRGB(5, 5, 7)
 U.openBtn.BackgroundTransparency = 0.02
 U.openBtn.BorderSizePixel = 0
 U.openBtn.Font = Enum.Font.GothamBold
-U.openBtn.TextSize = IS_MOBILE and 22 or 20
+U.openBtn.TextSize = IS_MOBILE and 23 or 21
 U.openBtn.TextColor3 = C.WHITE
 U.openBtn.Text = "F"
 U.openBtn.Visible = false
@@ -5554,7 +5554,7 @@ U.openBtn.AutoButtonColor = false
 U.openBtn.ZIndex = 20
 U.openBtn.Parent = root
 F.rounded(U.openBtn, 9999)
-local obStroke = F.rim(U.openBtn, Color3.fromRGB(70, 70, 78), 0.2)
+local obStroke = F.rim(U.openBtn, Color3.fromRGB(78, 78, 86), 0.15)
 F.pressFx(U.openBtn)
 U.openScale = Instance.new("UIScale")
 U.openScale.Scale = 1
@@ -5648,7 +5648,7 @@ F.holdFlag(U.flyDownBtn, function(v) S.flyDown = v end)
 U.statusLabel = Instance.new("TextLabel")
 U.statusLabel.AnchorPoint = Vector2.new(0.5, 0)
 U.statusLabel.Position = UDim2.new(0.5, 0, 0, 34 + TOPBAR)
-U.statusLabel.Size = UDim2.fromOffset(430, 22)
+U.statusLabel.Size = UDim2.fromOffset(560, 22)
 U.statusLabel.BackgroundTransparency = 1
 U.statusLabel.Font = Enum.Font.GothamBold
 U.statusLabel.TextSize = 12
@@ -5708,7 +5708,7 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local baseW = IS_MOBILE and math.min(vp.X * 0.94, 400) or math.min(vp.X * 0.46, 620)
+	local baseW = IS_MOBILE and math.min(vp.X * 0.96, 430) or math.min(vp.X * 0.64, 780)
 	local scale = math.clamp(baseW / L.MENU_W, 0.55, 1.15)
 	U.uiScale.Scale = scale
 	U.tpScale.Scale = scale
