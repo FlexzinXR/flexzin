@@ -3422,12 +3422,12 @@ end)
 -- ==================== UI ====================
 L.BTN_H = IS_MOBILE and 46 or 40
 L.BTN_GAP = 0
-L.SIDEBAR_W = IS_MOBILE and 106 or 114
+L.SIDEBAR_W = IS_MOBILE and 108 or 116
 L.TOPBAR_H = IS_MOBILE and 48 or 42
 L.TITLE_H = IS_MOBILE and 54 or 50
 L.SEC_H = IS_MOBILE and 28 or 26
 L.SLIDER_H = IS_MOBILE and 60 or 54
-L.MENU_W = IS_MOBILE and 306 or 344
+L.MENU_W = IS_MOBILE and 308 or 346
 L.ROWS = 8
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
@@ -3598,7 +3598,15 @@ function F.setTheme(light)
 	for _, o in ipairs(U.themeLine) do
 		if o.Parent then
 			local c = o:GetAttribute(light and "_l" or "_d")
-			if c then pcall(function() o.BackgroundColor3 = c end) end
+			if c then
+				pcall(function()
+					if o:IsA("UIStroke") then
+						o.Color = c
+					else
+						o.BackgroundColor3 = c
+					end
+				end)
+			end
 		end
 	end
 	C.LIGHT = light
@@ -3876,7 +3884,6 @@ F.regSub(U.titleTab)
 local themePill = Instance.new("Frame")
 themePill.AnchorPoint = Vector2.new(1, 0.5)
 themePill.Position = UDim2.new(1, -12, 0.5, 0)
-themePill.Size = UDim2.fromOffset(IS_MOBILE and 62 : 0)
 themePill.Size = UDim2.fromOffset(IS_MOBILE and 62 or 56, IS_MOBILE and 28 or 24)
 themePill.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
 themePill.BorderSizePixel = 0
@@ -3937,17 +3944,6 @@ U.tabBar.ZIndex = 7
 U.tabBar.Parent = U.main
 F.regBg(U.tabBar, C.SIDEBAR, C.SIDEBAR_L)
 
-local sideDiv = Instance.new("Frame")
-sideDiv.AnchorPoint = Vector2.new(1, 0)
-sideDiv.Position = UDim2.new(1, 0, 0, 0)
-sideDiv.Size = UDim2.fromOffset(1, 0)
-sideDiv.Size = UDim2.new(0, 1, 1, 0)
-sideDiv.BackgroundColor3 = C.LINE
-sideDiv.BorderSizePixel = 0
-sideDiv.ZIndex = 8
-sideDiv.Parent = U.tabBar
-F.regLine(sideDiv)
-
 local sideLay = Instance.new("UIListLayout")
 sideLay.Padding = UDim.new(0, 2)
 sideLay.SortOrder = Enum.SortOrder.LayoutOrder
@@ -3957,11 +3953,23 @@ local sidePad = Instance.new("UIPadding")
 sidePad.PaddingTop = UDim.new(0, 10)
 sidePad.PaddingLeft = UDim.new(0, 8)
 sidePad.PaddingRight = UDim.new(0, 8)
+sidePad.PaddingBottom = UDim.new(0, 26)
 sidePad.Parent = U.tabBar
 
+-- divisor de la sidebar (fuera del layout)
+local sideDiv = Instance.new("Frame")
+sideDiv.Position = UDim2.fromOffset(L.SIDEBAR_W, L.TOPBAR_H)
+sideDiv.Size = UDim2.new(0, 1, 1, -L.TOPBAR_H)
+sideDiv.BackgroundColor3 = C.LINE
+sideDiv.BorderSizePixel = 0
+sideDiv.ZIndex = 8
+sideDiv.Parent = U.main
+F.regLine(sideDiv)
+
+-- versión (fuera del layout)
 local versionLbl = Instance.new("TextLabel")
 versionLbl.AnchorPoint = Vector2.new(0, 1)
-versionLbl.Position = UDim2.new(0, 12, 1, -10)
+versionLbl.Position = UDim2.new(0, 12, 1, -9)
 versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 20, 14)
 versionLbl.BackgroundTransparency = 1
 versionLbl.Font = Enum.Font.GothamMedium
@@ -3970,7 +3978,7 @@ versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Left
 versionLbl.Text = "FEKAS0 1.0.0"
 versionLbl.ZIndex = 9
-versionLbl.Parent = U.tabBar
+versionLbl.Parent = U.main
 F.regSub(versionLbl)
 
 -- contenido
@@ -4280,11 +4288,9 @@ function F.makeToggle(parent, order, label, get, set)
 		local indCol = on and C.ACCENT or C.TOG_OFF
 		local knobCol = on and C.WHITE or C.KNOB_OFF
 		local knobPos = on and UDim2.new(1, -(IS_MOBILE and 22 or 19), 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
-		local txtCol = on and C.TEXT or C.TEXT
 		if animate then
 			F.tween(ind, { BackgroundColor3 = indCol }, 0.16)
 			F.spring(knob, { BackgroundColor3 = knobCol, Position = knobPos }, 0.45)
-			F.tween(b, { TextColor3 = txtCol }, 0.18)
 			ksc.Scale = 1.25
 			F.spring(ksc, { Scale = 1 }, 0.45)
 		else
