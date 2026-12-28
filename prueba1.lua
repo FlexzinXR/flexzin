@@ -10,6 +10,7 @@ local TweenService     = game:GetService("TweenService")
 local HttpService      = game:GetService("HttpService")
 local CollectionService = game:GetService("CollectionService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
+local VirtualUser      = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -284,6 +285,9 @@ local CONFIG = {
 	BypassLevel = "Soft",
 	BypassOrder = true,
 	BypassUnhook = true,
+	BypassAudit = true,
+	HookVerify = true,
+	AntiAfk = true,
 	SpeedJitter = true,
 	SpeedMode = "Safe",
 	SpeedAccel = 120,
@@ -413,6 +417,8 @@ S.dragging, S.dragStart, S.startPos = false, nil, nil
 S.obDrag, S.obStart, S.obPos, S.obMoved = false, nil, nil, false
 S.namecallHooked = false
 S.oldNamecall = nil
+S.wrappedNamecall = nil
+S.raycastHook = nil
 S.directHooksOK = false
 S.mouseProxy = nil
 S.mouseMetaHooked = false
@@ -554,6 +560,8 @@ do
 end
 
 local rng = Random.new()
+local STEP_NAME  = "rs" .. tostring(rng:NextInteger(1000, 9999))
+local GHOST_STEP = "rc" .. tostring(rng:NextInteger(1000, 9999))
 local STEALTH_NAMES = {
 	"GameGui", "GameUI", "HUD", "Interface", "MainUI", "PlayerUI",
 	"UIService", "CoreUI", "ScreenUI", "HUDService", "GameHUD",
@@ -569,6 +577,7 @@ screenGui.ResetOnSpawn = false
 screenGui.DisplayOrder = CONFIG.BypassOrder and rng:NextInteger(180, 780) or 1000000
 screenGui.Enabled = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() screenGui.ClipToDeviceSafeArea = false end)
 
 if CONFIG.BypassLevel ~= "Hard" then screenGui:SetAttribute("FEKAS0", true) end
 F.protectGui(screenGui)
@@ -627,6 +636,42 @@ function F.guiWatchdog()
 	pcall(F.attachGui, screenGui)
 end
 
+function F.hookVerify()
+	if not (S.namecallHooked or S.directHooksOK) then return end
+	local intact = false
+	if S.namecallHooked and S.wrappedNamecall and typeof(getrawmetatable) == "function" then
+		local ok, mt = pcall(getrawmetatable, game)
+		if ok and mt and rawget(mt, "__namecall") == S.wrappedNamecall then intact = true end
+	end
+	if S.directHooksOK and S.raycastHook and Workspace.Raycast == S.raycastHook then intact = true end
+	if intact then return end
+	S.namecallHooked = false
+	S.oldNamecall = nil
+	S.directHooksOK = false
+	pcall(F.installSilentHooks)
+end
+
+function F.bypassAudit()
+	if not F.bypassOn() then return end
+	pcall(F.guiWatchdog)
+	pcall(F.protectGui, screenGui)
+	if CONFIG.HookVerify then pcall(F.hookVerify) end
+	if CONFIG.BypassLevel == "Hard" then
+		pcall(F.rerollOrder)
+		pcall(function() screenGui.Name = F.randomGuiName() end)
+	end
+end
+
+function F.antiAfk()
+	if not CONFIG.AntiAfk then return end
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton2(Vector2.new())
+	end)
+end
+
+F.bind(LocalPlayer.Idled, function() pcall(F.antiAfk) end)
+
 function F.hookHygiene(dt)
 	if not CONFIG.BypassUnhook then return end
 	local need = CONFIG.Hooks or State.CrosshairShiftLock or CONFIG.IgnoreWallsShots
@@ -660,7 +705,7 @@ function F.bypassStep(dt)
 	S.bypassT += dt
 	if S.bypassT > 2 then
 		S.bypassT = 0
-		pcall(F.guiWatchdog)
+		if CONFIG.BypassAudit then pcall(F.bypassAudit) else pcall(F.guiWatchdog) end
 	end
 	pcall(F.hookHygiene, dt)
 	pcall(F.antiVoid, dt)
@@ -3032,9 +3077,10 @@ function F.ghostCamApply()
 	end
 end
 
+pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
+pcall(function() RunService:UnbindFromRenderStep(GHOST_STEP) end)
 pcall(function()
-	RunService:UnbindFromRenderStep("FEKAS0GhostCam")
-	RunService:BindToRenderStep("FEKAS0GhostCam", Enum.RenderPriority.Camera.Value + 2, function()
+	RunService:BindToRenderStep(GHOST_STEP, Enum.RenderPriority.Camera.Value + 2, function()
 		if S.ghost then pcall(F.ghostCamApply) end
 	end)
 end)
@@ -4658,7 +4704,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.0"
+versionLbl.Text = "FEKAS0 1.2.1"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -6057,6 +6103,7 @@ U.bypassBtn.MouseButton1Click:Connect(function()
 	CONFIG.Bypass = CONFIG.BypassLevel ~= "Off"
 	U.bypassBtn.Text = "Bypass: " .. CONFIG.BypassLevel
 	pcall(F.stealthScrub)
+	if CONFIG.BypassLevel ~= "Off" then pcall(F.bypassAudit) end
 	F.notify("Bypass: " .. CONFIG.BypassLevel)
 end)
 F.makeToggle(U.pageConfig, 2, "Bypass: DisplayOrder", function() return CONFIG.BypassOrder end, function(v)
@@ -6067,7 +6114,27 @@ F.makeToggle(U.pageConfig, 3, "Bypass: unhook idle", function() return CONFIG.By
 	CONFIG.BypassUnhook = v
 	if not v then pcall(F.installSilentHooks) end
 end)
-U.speedModeBtn = F.makeButton(U.pageConfig, "Speed: " .. CONFIG.SpeedMode, 4)
+F.makeToggle(U.pageConfig, 4, "Bypass: verificar hooks", function() return CONFIG.HookVerify end, function(v)
+	CONFIG.HookVerify = v
+	if v then pcall(F.hookVerify) end
+end)
+F.makeToggle(U.pageConfig, 5, "Bypass: anti-AFK", function() return CONFIG.AntiAfk end, function(v) CONFIG.AntiAfk = v end)
+F.makeToggle(U.pageConfig, 6, "Bypass: auditoria", function() return CONFIG.BypassAudit end, function(v)
+	CONFIG.BypassAudit = v
+	if v then pcall(F.bypassAudit) end
+end)
+U.bypassFixBtn = F.makeButton(U.pageConfig, "Bypass: reparar ahora", 7)
+U.bypassFixBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.bypassFixBtn)
+U.bypassFixBtn.MouseButton1Click:Connect(function()
+	pcall(F.stealthScrub)
+	pcall(F.protectGui, screenGui)
+	pcall(F.attachGui, screenGui)
+	pcall(F.hookVerify)
+	pcall(F.rerollOrder)
+	F.notify("Bypass reparado")
+end)
+U.speedModeBtn = F.makeButton(U.pageConfig, "Speed: " .. CONFIG.SpeedMode, 8)
 U.speedModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.speedModeBtn)
 U.speedModeBtn.MouseButton1Click:Connect(function()
@@ -6079,10 +6146,10 @@ U.speedModeBtn.MouseButton1Click:Connect(function()
 	U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode
 	F.notify("Speed mode: " .. CONFIG.SpeedMode)
 end)
-U.speedAccelSlider = F.makeSlider(U.pageConfig, 5, "Speed: aceleracion", function() return CONFIG.SpeedAccel end, function(v)
+U.speedAccelSlider = F.makeSlider(U.pageConfig, 9, "Speed: aceleracion", function() return CONFIG.SpeedAccel end, function(v)
 	CONFIG.SpeedAccel = v
 end, 20, 800, 10, function(v) return tostring(math.floor(v + 0.5)) end)
-U.flyModeBtn = F.makeButton(U.pageConfig, "Fly: " .. CONFIG.FlyMode, 6)
+U.flyModeBtn = F.makeButton(U.pageConfig, "Fly: " .. CONFIG.FlyMode, 10)
 U.flyModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.flyModeBtn)
 U.flyModeBtn.MouseButton1Click:Connect(function()
@@ -6090,11 +6157,11 @@ U.flyModeBtn.MouseButton1Click:Connect(function()
 	U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode
 	F.notify("Fly mode: " .. CONFIG.FlyMode)
 end)
-U.noclipRadiusSlider = F.makeSlider(U.pageConfig, 7, "Noclip: radio", function() return CONFIG.NoclipRadius end, function(v)
+U.noclipRadiusSlider = F.makeSlider(U.pageConfig, 11, "Noclip: radio", function() return CONFIG.NoclipRadius end, function(v)
 	CONFIG.NoclipRadius = v
 end, 8, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageConfig, 8, "TP: modo seguro", function() return CONFIG.TpSafe end, function(v) CONFIG.TpSafe = v end)
-U.immortalModeBtn = F.makeButton(U.pageConfig, "Immortal: " .. CONFIG.ImmortalMode, 9)
+F.makeToggle(U.pageConfig, 12, "TP: modo seguro", function() return CONFIG.TpSafe end, function(v) CONFIG.TpSafe = v end)
+U.immortalModeBtn = F.makeButton(U.pageConfig, "Immortal: " .. CONFIG.ImmortalMode, 13)
 U.immortalModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.immortalModeBtn)
 U.immortalModeBtn.MouseButton1Click:Connect(function()
@@ -6102,23 +6169,23 @@ U.immortalModeBtn.MouseButton1Click:Connect(function()
 	U.immortalModeBtn.Text = "Immortal: " .. CONFIG.ImmortalMode
 	F.notify("Immortal: " .. CONFIG.ImmortalMode)
 end)
-F.makeToggle(U.pageConfig, 10, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
-F.makeToggle(U.pageConfig, 11, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
+F.makeToggle(U.pageConfig, 14, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
+F.makeToggle(U.pageConfig, 15, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
 
-F.makeSection(U.pageConfig, 6, "Ajustes", "R")
-U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 7)
+F.makeSection(U.pageConfig, 40, "Ajustes", "R")
+U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 41)
 U.saveBtn.MouseButton1Click:Connect(function() F.saveConfig() end)
-U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 8)
+U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 42)
 U.loadBtn.MouseButton1Click:Connect(function() F.loadConfig(false) end)
-U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 9)
+U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 43)
 U.recenterBtn.MouseButton1Click:Connect(function()
 	T.lastVp = nil
 	pcall(F.applyLayout)
 	F.notify("Menu centered")
 end)
-F.makeLabelRow(U.pageConfig, 10, "Stealth: " .. (CONFIG.Stealth and "ON" or "OFF"))
-F.makeLabelRow(U.pageConfig, 11, "GUI: " .. guiName)
-U.closeMenuBtn = F.makeButton(U.pageConfig, "Close script", 12)
+F.makeLabelRow(U.pageConfig, 44, "Stealth: " .. (CONFIG.Stealth and "ON" or "OFF"))
+F.makeLabelRow(U.pageConfig, 45, "GUI: " .. guiName)
+U.closeMenuBtn = F.makeButton(U.pageConfig, "Close script", 46)
 U.closeMenuBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.closeMenuBtn)
 U.closeMenuBtn.MouseButton1Click:Connect(function() F.closeScript() end)
@@ -6274,6 +6341,7 @@ function F.applyConfig(data)
 	if legacyLvl[CONFIG.OptLevel] then CONFIG.OptLevel = legacyLvl[CONFIG.OptLevel] end
 	local okLvl = false
 	for _, v in ipairs(S.OPT_LEVELS) do if v == CONFIG.OptLevel then okLvl = true end end
+	if not okLvl then CONFIG.optLevel = "Medium" end
 	if not okLvl then CONFIG.OptLevel = "Medium" end
 
 	if type(data.accent) == "number" then
@@ -6553,7 +6621,6 @@ function F.makeFlyBtn(text, size, pos)
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = size * 0.45
 	b.TextColor3 = C.ACCENT
-	b.Text = text
 	b.TextTransparency = 0
 	b.Visible = false
 	b.AutoButtonColor = false
@@ -6853,6 +6920,7 @@ task.defer(function()
 	pcall(F.buildCrosshair)
 	pcall(F.ghostRender)
 	pcall(setThemeUI, false)
+	pcall(F.bypassAudit)
 end)
 
 task.delay(3, function() pcall(F.stealthScrub) end)
@@ -7088,6 +7156,7 @@ function F.installSilentHooks()
 			local o, oldf = pcall(hookmetamethod, game, "__namecall", wrapped)
 			if o and oldf then
 				S.oldNamecall = oldf
+				S.wrappedNamecall = wrapped
 				S.namecallHooked = true
 				return
 			end
@@ -7099,7 +7168,11 @@ function F.installSilentHooks()
 				local ro = pcall(setreadonly, mt, false)
 				local okSet = pcall(function() mt.__namecall = wrapped end)
 				if ro then pcall(setreadonly, mt, true) end
-				if okSet then S.namecallHooked = true; return end
+				if okSet then
+					S.wrappedNamecall = wrapped
+					S.namecallHooked = true
+					return
+				end
 				S.oldNamecall = nil
 			end
 		end
@@ -7110,14 +7183,18 @@ function F.installSilentHooks()
 		pcall(function()
 			local origRaycast = Workspace.Raycast
 			if type(origRaycast) == "function" then
-				S.directHooksOK = F.installHook(Workspace, "Raycast", function(self, origin, direction, params)
+				local fn = function(self, origin, direction, params)
 					if (S.pierceDepth or 0) > 0 then return origRaycast(self, origin, direction, params) end
 					if F.pierceActive() then
 						return F.pierceRaycast(origin, F.redirectDir(origin, direction), params)
 					end
 					if not F.silentAllows() then return origRaycast(self, origin, direction, params) end
 					return origRaycast(self, origin, F.redirectDir(origin, direction), params)
-				end)
+				end
+				if F.installHook(Workspace, "Raycast", fn) then
+					S.raycastHook = fn
+					S.directHooksOK = true
+				end
 			end
 			local o1 = Workspace.FindPartOnRayWithIgnoreList
 			if type(o1) == "function" then
@@ -7217,6 +7294,7 @@ function F.removeSilentHooks()
 		end)
 		S.namecallHooked = false
 		S.oldNamecall = nil
+		S.wrappedNamecall = nil
 	end
 	for i = #HOOKS, 1, -1 do
 		local h = HOOKS[i]
@@ -7227,6 +7305,7 @@ function F.removeSilentHooks()
 		HOOKS[i] = nil
 	end
 	S.directHooksOK = false
+	S.raycastHook = nil
 	if S.mouseMetaHooked and S.mouseOldIndex and realMouse then
 		pcall(function()
 			local ok, mt = pcall(getrawmetatable, realMouse)
@@ -7804,8 +7883,9 @@ function F.step(dt)
 end
 
 pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
+pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
 local boundOK = pcall(function()
-	RunService:BindToRenderStep("FEKAS0Step", Enum.RenderPriority.Last.Value, F.step)
+	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Last.Value, F.step)
 end)
 if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 
@@ -7813,9 +7893,11 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.0 loaded")
+print("[FEKAS0] v1.2.1 loaded")
 
 ENV.FEKAS0Unload = function()
+	pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
+	pcall(function() RunService:UnbindFromRenderStep(GHOST_STEP) end)
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
