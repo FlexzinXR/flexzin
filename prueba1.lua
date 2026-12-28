@@ -281,10 +281,17 @@ local CONFIG = {
 	IgnoreWallsMax = 12,
 
 	Bypass = true,
+	BypassLevel = "Soft",
 	BypassOrder = true,
 	BypassUnhook = true,
 	SpeedJitter = true,
+	SpeedMode = "Safe",
+	SpeedAccel = 120,
 	FlySafe = true,
+	FlyMode = "Safe",
+	NoclipRadius = 22,
+	TpSafe = true,
+	ImmortalMode = "Safe",
 }
 
 local State = {
@@ -428,11 +435,13 @@ S.pierceDepth = 0
 S.losInside = false
 
 S.bypassT, S.jitT, S.jit = 0, 0, 0
+S.hookIdle, S.voidT = 0, 0
 
 S.ghost = nil
 
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
+S.KEEP_NAMES = { ItemBg = true, ItemIcon = true, ItemLabel = true, Sheen = true }
 
 local botCache = {}
 
@@ -450,54 +459,79 @@ T.lastVp = Vector2.new()
 T.heldKind, T.heldToolCache, T.heldKindT = nil, nil, 0
 T.dt = 1 / 60
 
-function F.getGuiParent()
+-- ================= BYPASS / STEALTH (HARDENED) =================
+function F.bypassOn() return CONFIG.BypassLevel ~= "Off" end
+
+function F.guiCandidates()
+	local t = {}
 	if typeof(gethui) == "function" then
-		local o, hui = pcall(gethui)
-		if o and hui then return hui end
+		local o, h = pcall(gethui)
+		if o and h then t[#t + 1] = h end
 	end
 	if typeof(get_hidden_gui) == "function" then
-		local o, hui = pcall(get_hidden_gui)
-		if o and hui then return hui end
+		local o, h = pcall(get_hidden_gui)
+		if o and h then t[#t + 1] = h end
 	end
+	local o1, cg = pcall(function() return game:GetService("CoreGui") end)
+	if o1 and cg then t[#t + 1] = cg end
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not pg then
-		local o, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 10) end)
-		if o and p then pg = p end
+		local o2, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 10) end)
+		if o2 and p then pg = p end
 	end
-	if pg then return pg end
-	return LocalPlayer:WaitForChild("PlayerGui")
+	if pg then t[#t + 1] = pg end
+	return t
+end
+
+function F.attachGui(gui)
+	for _, parent in ipairs(F.guiCandidates()) do
+		pcall(function() gui.Parent = parent end)
+		if gui.Parent then return true end
+	end
+	return false
 end
 
 function F.protectGui(gui)
 	local hits = 0
-	if syn then
-		if type(syn.protect_gui) == "function" then pcall(syn.protect_gui, gui); hits += 1 end
-		if type(syn.protectgui) == "function" then pcall(syn.protectgui, gui); hits += 1 end
+	local function try(fn)
+		if type(fn) == "function" and pcall(fn, gui) then hits += 1 end
 	end
-	if type(protect_gui) == "function" then pcall(protect_gui, gui); hits += 1 end
-	if type(protectgui) == "function" then pcall(protectgui, gui); hits += 1 end
+	if syn then
+		try(syn.protect_gui)
+		try(syn.protectgui)
+	end
+	try(protect_gui)
+	try(protectgui)
+	local env = (typeof(getgenv) == "function" and getgenv()) or nil
+	if type(env) == "table" then try(env.protect_gui) end
 	return hits > 0
 end
 
-local guiParent = F.getGuiParent()
-
-local function wipeOld(container)
-	if not container then return end
-	local ok, kids = pcall(function() return container:GetChildren() end)
-	if not ok or not kids then return end
-	for _, c in ipairs(kids) do
-		local o, tag = pcall(function() c:GetAttribute("FEKAS0") end)
-		if o and tag then pcall(function() c:Destroy() end) end
+local function nuke(list)
+	if type(list) ~= "table" then return end
+	for _, o in ipairs(list) do
+		if o and typeof(o) == "Instance" and o.Parent then pcall(function() o:Destroy() end) end
 	end
 end
-wipeOld(guiParent)
-pcall(function() wipeOld(LocalPlayer:FindFirstChildOfClass("PlayerGui")) end)
-if ENV.FEKAS0Gui and ENV.FEKAS0Gui.Parent then
-	pcall(function() ENV.FEKAS0Gui:Destroy() end)
-end
-if ENV.FEKAS0Owned then
-	for _, o in ipairs(ENV.FEKAS0Owned) do
-		if o and o.Parent then pcall(function() o:Destroy() end) end
+
+nuke(ENV.FEKAS0Owned)
+ENV.FEKAS0Owned = nil
+if ENV.FEKAS0Gui and ENV.FEKAS0Gui.Parent then pcall(function() ENV.FEKAS0Gui:Destroy() end) end
+ENV.FEKAS0Gui = nil
+
+do
+	local seen = {}
+	for _, parent in ipairs(F.guiCandidates()) do
+		local ok, kids = pcall(function() return parent:GetChildren() end)
+		if ok and kids then
+			for _, c in ipairs(kids) do
+				if c:IsA("ScreenGui") and not seen[c] then
+					seen[c] = true
+					local o, tag = pcall(function() return c:GetAttribute("FEKAS0") end)
+					if o and tag then pcall(function() c:Destroy() end) end
+				end
+			end
+		end
 	end
 end
 
@@ -517,20 +551,13 @@ screenGui.ResetOnSpawn = false
 screenGui.DisplayOrder = CONFIG.BypassOrder and rng:NextInteger(180, 780) or 1000000
 screenGui.Enabled = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui:SetAttribute("FEKAS0", true)
 
+if CONFIG.BypassLevel ~= "Hard" then screenGui:SetAttribute("FEKAS0", true) end
 F.protectGui(screenGui)
-
-screenGui.Parent = guiParent
-if not screenGui.Parent then
-	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	if pg then screenGui.Parent = pg end
-end
-if not screenGui.Parent then error("no se pudo parentar el ScreenGui en " .. tostring(guiParent)) end
+if not F.attachGui(screenGui) then error("no se pudo parentar el ScreenGui") end
 ENV.FEKAS0Gui = screenGui
 ENV.FEKAS0Owned = { screenGui }
 
--- ================= BYPASS / STEALTH =================
 function F.randomGuiName()
 	local n = STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)]
 	return n .. (rng:NextInteger(0, 1) == 0 and "" or tostring(rng:NextInteger(1, 99)))
@@ -542,45 +569,73 @@ function F.rerollOrder()
 end
 
 function F.stealthScrub()
-	if not CONFIG.Bypass then return end
+	if not F.bypassOn() then return end
+	local hard = CONFIG.BypassLevel == "Hard"
 	pcall(function() screenGui.Name = F.randomGuiName() end)
-	pcall(function() screenGui:SetAttribute("FEKAS0", nil) end)
-	pcall(function() screenGui.Archivable = false end)
+	pcall(function() screenGui.Archivable = not hard end)
+	if hard then
+		pcall(function()
+			for n in pairs(screenGui:GetAttributes()) do screenGui:SetAttribute(n, nil) end
+			for _, d in ipairs(root:GetDescendants()) do
+				pcall(function()
+					for k in pairs(d:GetAttributes()) do d:SetAttribute(k, nil) end
+				end)
+			end
+		end)
+	end
 	for _, o in ipairs(root:GetDescendants()) do
 		pcall(function()
-			if o:IsA("Folder") then
-				o.Name = "Folder"
-			elseif o:IsA("ScrollingFrame") or o:IsA("Frame") then
-				o.Name = "Frame"
-			elseif o:IsA("TextButton") or o:IsA("TextLabel") then
-				o.Name = "TextLabel"
+			if S.KEEP_NAMES[o.Name] then return end
+			if o:IsA("Frame") or o:IsA("ScrollingFrame") then
+				o.Name = hard and "Frame" or o.ClassName
+			elseif o:IsA("TextButton") or o:IsA("TextLabel") or o:IsA("TextBox") then
+				o.Name = hard and "TextLabel" or o.ClassName
 			elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
-				o.Name = "ImageLabel"
+				o.Name = hard and "ImageLabel" or o.ClassName
 			elseif o:IsA("UIListLayout") or o:IsA("UIPadding") or o:IsA("UICorner")
 				or o:IsA("UIStroke") or o:IsA("UIGradient") or o:IsA("UIScale")
 				or o:IsA("UITextSizeConstraint") then
 				o.Name = o.ClassName
 			end
-			o.Archivable = false
+			if hard then o.Archivable = false end
 		end)
 	end
 end
 
 function F.guiWatchdog()
-	if not CONFIG.Bypass then return end
+	if not F.bypassOn() then return end
 	if screenGui.Parent then return end
-	local parent = F.getGuiParent()
-	if parent then pcall(function() screenGui.Parent = parent end) end
+	F.protectGui(screenGui)
+	pcall(F.attachGui, screenGui)
 end
 
-function F.hookHygiene()
+function F.hookHygiene(dt)
 	if not CONFIG.BypassUnhook then return end
 	local need = CONFIG.Hooks or State.CrosshairShiftLock or CONFIG.IgnoreWallsShots
-	if need and not S.namecallHooked and not S.directHooksOK then
-		pcall(F.installSilentHooks)
-	elseif not need and (S.namecallHooked or S.directHooksOK) then
+	if need then
+		S.hookIdle = 0
+		if not S.namecallHooked and not S.directHooksOK then pcall(F.installSilentHooks) end
+		return
+	end
+	if not (S.namecallHooked or S.directHooksOK) then return end
+	S.hookIdle = (S.hookIdle or 0) + (dt or 0)
+	if S.hookIdle > 6 then
+		S.hookIdle = 0
 		pcall(F.removeSilentHooks)
 	end
+end
+
+function F.antiVoid(dt)
+	if not (State.Fly or State.NoClip) then return end
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	S.voidT += dt
+	if S.voidT < 0.5 then return end
+	S.voidT = 0
+	if hrp.Position.Y > -350 then return end
+	hrp.CFrame = CFrame.new(hrp.Position.X, 60, hrp.Position.Z)
+	pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
 end
 
 function F.bypassStep(dt)
@@ -588,9 +643,10 @@ function F.bypassStep(dt)
 	if S.bypassT > 2 then
 		S.bypassT = 0
 		pcall(F.guiWatchdog)
-		pcall(F.hookHygiene)
 	end
-	if CONFIG.SpeedJitter then
+	pcall(F.hookHygiene, dt)
+	pcall(F.antiVoid, dt)
+	if CONFIG.SpeedJitter and CONFIG.SpeedMode ~= "Safe" then
 		S.jitT += dt
 		if S.jitT > 0.4 then
 			S.jitT = 0
@@ -2446,23 +2502,82 @@ function F.getHum()
 end
 
 local originalSpeed = 16
+S.speedCur = nil
+S.baseWalk = 16
+
+function F.captureBaseline()
+	local hum = F.getHum()
+	if hum and hum.WalkSpeed > 0 then S.baseWalk = hum.WalkSpeed end
+end
+
+function F.speedLimit()
+	local v = tonumber(CONFIG.WalkSpeed) or 16
+	if CONFIG.SpeedMode == "Raw" then return v end
+	local cap = S.baseWalk * (CONFIG.SpeedMode == "Safe" and 2.0 or 3.5)
+	return math.min(v, cap)
+end
 
 function F.applySpeed(on)
 	local hum = F.getHum()
 	if not hum then return end
-	if on then originalSpeed = hum.WalkSpeed; hum.WalkSpeed = CONFIG.WalkSpeed
-	else hum.WalkSpeed = originalSpeed end
+	if on then
+		F.captureBaseline()
+		originalSpeed = hum.WalkSpeed
+		S.speedCur = hum.WalkSpeed
+		hum.WalkSpeed = F.speedLimit()
+	else
+		S.speedCur = nil
+		hum.WalkSpeed = S.baseWalk or originalSpeed
+	end
 end
 
-function F.stopFly()
-	if S.flyBV then S.flyBV:Destroy() end
+function F.speedStep(dt)
+	if not State.Speed then S.speedCur = nil; return end
+	local hum = F.getHum()
+	if not hum then return end
+	local target = F.speedLimit()
+	if CONFIG.SpeedJitter and CONFIG.SpeedMode ~= "Safe" then target += (S.jit or 0) end
+	local cur = S.speedCur
+	if cur == nil or math.abs(cur - target) > 80 then
+		S.speedCur = hum.WalkSpeed
+		cur = S.speedCur
+	end
+	local rate = tonumber(CONFIG.SpeedAccel) or 120
+	local stepv = rate * dt
+	local d = target - cur
+	if math.abs(d) <= stepv then
+		S.speedCur = target
+	else
+		S.speedCur = cur + (d > 0 and stepv or -stepv)
+	end
+	if math.abs(hum.WalkSpeed - S.speedCur) > 0.01 then hum.WalkSpeed = S.speedCur end
+end
+
+function F.flyLand()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return end
+	local params = RaycastParams.new()
+	params.FilterType = EXCLUDE
+	params.IgnoreWater = true
+	params.FilterDescendantsInstances = { char }
+	local o, res = pcall(function() return Workspace:Raycast(hrp.Position, Vector3.new(0, -600, 0), params) end)
+	if o and res then
+		hrp.CFrame = CFrame.new(res.Position + Vector3.new(0, 3, 0))
+		pcall(function() hrp.AssemblyLinearVelocity = Vector3.zero end)
+	end
+end
+
+function F.stopFly(land)
+	if S.flyBV then pcall(function() S.flyBV:Destroy() end) end
 	S.flyBV, S.flyHum, S.flyHRP = nil, nil, nil
 	local hum = F.getHum()
-	if hum then hum.PlatformStand = false end
+	if hum then pcall(function() hum.PlatformStand = false end) end
+	if land and CONFIG.FlySafe and CONFIG.FlyMode == "Safe" then pcall(F.flyLand) end
 end
 
 function F.startFly()
-	F.stopFly()
+	F.stopFly(false)
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -2470,8 +2585,8 @@ function F.startFly()
 	hum.PlatformStand = true
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = FLY_NAME
-	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-	bv.P = 1250
+	bv.MaxForce = Vector3.new(4e4, 4e4, 4e4)
+	bv.P = 2400
 	bv.Velocity = Vector3.zero
 	bv.Parent = hrp
 	S.flyBV, S.flyHum, S.flyHRP = bv, hum, hrp
@@ -2492,6 +2607,7 @@ end
 S.immortalConns = {}
 S.immortalHum = nil
 S.immortalOrigBreak = nil
+S.immHealT = 0
 
 function F.healFull(hum)
 	if not hum or not hum.Parent then return end
@@ -2526,9 +2642,8 @@ function F.bindImmortal()
 	end)
 	local c = hum.HealthChanged:Connect(function(h)
 		if not State.Immortal then return end
-		if h < hum.MaxHealth then
-			pcall(function() hum.Health = hum.MaxHealth end)
-		end
+		if CONFIG.ImmortalMode == "Safe" then return end
+		if h < hum.MaxHealth then pcall(function() hum.Health = hum.MaxHealth end) end
 	end)
 	S.immortalConns[#S.immortalConns + 1] = c
 	F.healFull(hum)
@@ -2538,6 +2653,10 @@ function F.immortalStep()
 	if not State.Immortal then return end
 	local hum = F.getHum()
 	if hum and hum ~= S.immortalHum then F.bindImmortal() end
+	if not hum then return end
+	S.immHealT = (S.immHealT or 0) + 1
+	if S.immHealT < (CONFIG.ImmortalMode == "Safe" and 3 or 1) then return end
+	S.immHealT = 0
 	F.healFull(hum)
 end
 
@@ -2615,46 +2734,53 @@ end
 
 function F.noclipStep(dt)
 	local char = LocalPlayer.Character
-	if not char then return end
-	local hrp = char:FindFirstChild("HumanoidRootPart")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
 	S.noclipTimer += dt
-	if S.noclipTimer > 1.2 then
+	local moving = hrp.AssemblyLinearVelocity.Magnitude > 0.8
+	local interval = moving and 0.15 or 0.6
+	if S.noclipTimer >= interval then
 		S.noclipTimer = 0
-		local newList = {}
-		for _, d in ipairs(Workspace:GetDescendants()) do
-			if d:IsA("BasePart") and not d:IsDescendantOf(char) then
-				local prev = S.noclipList[d]
-				newList[d] = prev ~= nil and prev or d.CanCollide
+		local params = S.noclipParams
+		if not params then
+			params = RaycastParams.new()
+			params.FilterType = EXCLUDE
+			params.IgnoreWater = true
+			S.noclipParams = params
+		end
+		params.FilterDescendantsInstances = { char }
+		local radius = math.clamp(tonumber(CONFIG.NoclipRadius) or 22, 8, 60)
+		local near = {}
+		local ok, parts = pcall(function()
+			return Workspace:GetPartBoundsInRadius(hrp.Position, radius, params)
+		end)
+		if ok and parts then
+			for _, p in ipairs(parts) do
+				if p:IsA("BasePart") and p.CanCollide ~= nil then near[p] = true end
 			end
 		end
 		for part, orig in pairs(S.noclipList) do
-			if not newList[part] and part.Parent then
-				pcall(function() part.CanCollide = orig end)
+			if not part.Parent or not near[part] then
+				if part.Parent then pcall(function() part.CanCollide = orig end) end
+				S.noclipList[part] = nil
 			end
 		end
-		S.noclipList = newList
+		for part in pairs(near) do
+			if S.noclipList[part] == nil then S.noclipList[part] = part.CanCollide end
+		end
 	end
 	local params = S.noclipParams
-	if not params then
-		params = RaycastParams.new()
-		params.FilterType = EXCLUDE
-		params.IgnoreWater = true
-		S.noclipParams = params
-	end
-	params.FilterDescendantsInstances = { char }
+	if not params then return end
 	local ground = nil
 	local o, res = pcall(function()
 		return Workspace:Raycast(hrp.Position, Vector3.new(0, -12, 0), params)
 	end)
 	if o and res then ground = res.Instance end
 	S.noclipGround = ground
-	for part, _ in pairs(S.noclipList) do
+	for part in pairs(S.noclipList) do
 		if part.Parent then
 			local want = (part == ground)
-			if part.CanCollide ~= want then
-				pcall(function() part.CanCollide = want end)
-			end
+			if part.CanCollide ~= want then pcall(function() part.CanCollide = want end) end
 		end
 	end
 end
@@ -3475,6 +3601,7 @@ F.bind(LocalPlayer.CharacterAdded, function(c)
 	pcall(F.bindAnimator)
 	pcall(F.scanToolsFire)
 	pcall(F.recomputeDisc)
+	pcall(F.captureBaseline)
 	if State.Speed then F.applySpeed(true) end
 	if State.Fly then F.startFly() end
 	if State.Spin then F.startSpin() end
@@ -3496,12 +3623,8 @@ F.bind(LocalPlayer.ChildAdded, function(c)
 	end
 end)
 
-F.bind(RunService.Heartbeat, function()
-	if not State.Speed then return end
-	local hum = F.getHum()
-	if not hum then return end
-	local target = CONFIG.WalkSpeed + (CONFIG.SpeedJitter and (S.jit or 0) or 0)
-	if math.abs(hum.WalkSpeed - target) > 0.02 then hum.WalkSpeed = target end
+F.bind(RunService.Heartbeat, function(dt)
+	pcall(F.speedStep, dt)
 end)
 
 -- ==================== UI ====================
@@ -4087,7 +4210,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.0.0"
+versionLbl.Text = "FEKAS0 1.1.0"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -4992,13 +5115,21 @@ function F.teleportTo(player)
 	local theirChar = player.Character
 	local theirRoot = theirChar and theirChar:FindFirstChild("HumanoidRootPart")
 	if not myRoot or not theirRoot then return end
-	myRoot.CFrame = theirRoot.CFrame * CFrame.new(0, 0, 3)
-	local hum = myChar:FindFirstChildOfClass("Humanoid")
-	if hum then hum.Sit = false end
+	local goal = theirRoot.CFrame * CFrame.new(0, 0, 3)
+	local dist = (myRoot.Position - theirRoot.Position).Magnitude
+	if CONFIG.TpSafe and dist > 250 then
+		local hum = myChar:FindFirstChildOfClass("Humanoid")
+		if hum then pcall(function() hum.Sit = false end) end
+		myRoot.CFrame = goal
+		task.wait(0.08)
+	end
+	myRoot.CFrame = goal
 	pcall(function()
 		myRoot.AssemblyLinearVelocity = Vector3.zero
 		myRoot.AssemblyAngularVelocity = Vector3.zero
 	end)
+	local hum = myChar:FindFirstChildOfClass("Humanoid")
+	if hum then pcall(function() hum.Sit = false end) end
 end
 
 U.tpPanel = Instance.new("Frame")
@@ -5125,12 +5256,12 @@ U.resetBtn = F.makeButton(U.pageMisc, "Reset speed", 3)
 U.resetBtn.MouseButton1Click:Connect(function()
 	State.Speed = false
 	local hum = F.getHum()
-	if hum then hum.WalkSpeed = originalSpeed end
+	if hum then hum.WalkSpeed = S.baseWalk or originalSpeed end
 	F.notify("Speed reset")
 end)
 F.makeToggle(U.pageMisc, 4, "Fly", function() return State.Fly end, function(v)
 	State.Fly = v
-	if v then F.enableFly() else F.stopFly() end
+	if v then F.enableFly() else F.stopFly(true) end
 	U.flyUpBtn.Visible = v
 	U.flyDownBtn.Visible = v
 end)
@@ -5411,10 +5542,21 @@ F.makeToggle(U.pageConfig, 7, "Stream: keep menu", function() return CONFIG.Stre
 	CONFIG.StreamOnlyCheats = v
 	pcall(F.applyStreamVis)
 end)
+
 F.makeSection(U.pageConfig, 0, "Bypass", "R")
-F.makeToggle(U.pageConfig, 1, "Bypass (sin huella)", function() return CONFIG.Bypass end, function(v)
-	CONFIG.Bypass = v
-	if v then pcall(F.stealthScrub) end
+U.bypassBtn = F.makeButton(U.pageConfig, "Bypass: " .. CONFIG.BypassLevel, 1)
+U.bypassBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.bypassBtn)
+U.bypassBtn.MouseButton1Click:Connect(function()
+	local order = { "Off", "Soft", "Hard" }
+	local idx = 1
+	for i, v in ipairs(order) do if v == CONFIG.BypassLevel then idx = i end end
+	idx = idx % #order + 1
+	CONFIG.BypassLevel = order[idx]
+	CONFIG.Bypass = CONFIG.BypassLevel ~= "Off"
+	U.bypassBtn.Text = "Bypass: " .. CONFIG.BypassLevel
+	pcall(F.stealthScrub)
+	F.notify("Bypass: " .. CONFIG.BypassLevel)
 end)
 F.makeToggle(U.pageConfig, 2, "Bypass: DisplayOrder", function() return CONFIG.BypassOrder end, function(v)
 	CONFIG.BypassOrder = v
@@ -5424,8 +5566,44 @@ F.makeToggle(U.pageConfig, 3, "Bypass: unhook idle", function() return CONFIG.By
 	CONFIG.BypassUnhook = v
 	if not v then pcall(F.installSilentHooks) end
 end)
-F.makeToggle(U.pageConfig, 4, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
-F.makeToggle(U.pageConfig, 5, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
+U.speedModeBtn = F.makeButton(U.pageConfig, "Speed: " .. CONFIG.SpeedMode, 4)
+U.speedModeBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.speedModeBtn)
+U.speedModeBtn.MouseButton1Click:Connect(function()
+	local order = { "Safe", "Normal", "Raw" }
+	local idx = 1
+	for i, v in ipairs(order) do if v == CONFIG.SpeedMode then idx = i end end
+	idx = idx % #order + 1
+	CONFIG.SpeedMode = order[idx]
+	U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode
+	F.notify("Speed mode: " .. CONFIG.SpeedMode)
+end)
+U.speedAccelSlider = F.makeSlider(U.pageConfig, 5, "Speed: aceleracion", function() return CONFIG.SpeedAccel end, function(v)
+	CONFIG.SpeedAccel = v
+end, 20, 800, 10, function(v) return tostring(math.floor(v + 0.5)) end)
+U.flyModeBtn = F.makeButton(U.pageConfig, "Fly: " .. CONFIG.FlyMode, 6)
+U.flyModeBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.flyModeBtn)
+U.flyModeBtn.MouseButton1Click:Connect(function()
+	CONFIG.FlyMode = (CONFIG.FlyMode == "Safe") and "Raw" or "Safe"
+	U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode
+	F.notify("Fly mode: " .. CONFIG.FlyMode)
+end)
+U.noclipRadiusSlider = F.makeSlider(U.pageConfig, 7, "Noclip: radio", function() return CONFIG.NoclipRadius end, function(v)
+	CONFIG.NoclipRadius = v
+end, 8, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
+F.makeToggle(U.pageConfig, 8, "TP: modo seguro", function() return CONFIG.TpSafe end, function(v) CONFIG.TpSafe = v end)
+U.immortalModeBtn = F.makeButton(U.pageConfig, "Immortal: " .. CONFIG.ImmortalMode, 9)
+U.immortalModeBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.immortalModeBtn)
+U.immortalModeBtn.MouseButton1Click:Connect(function()
+	CONFIG.ImmortalMode = (CONFIG.ImmortalMode == "Safe") and "Raw" or "Safe"
+	U.immortalModeBtn.Text = "Immortal: " .. CONFIG.ImmortalMode
+	F.notify("Immortal: " .. CONFIG.ImmortalMode)
+end)
+F.makeToggle(U.pageConfig, 10, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
+F.makeToggle(U.pageConfig, 11, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
+
 F.makeSection(U.pageConfig, 6, "Ajustes", "R")
 U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 7)
 U.saveBtn.MouseButton1Click:Connect(function() F.saveConfig() end)
@@ -5505,6 +5683,10 @@ function F.refreshUI()
 	if U.crossColorBtn then U.crossColorBtn.Visible = State.Crosshair end
 	if U.pierceShootBtn then U.pierceShootBtn.Visible = CONFIG.IgnoreWallsShots end
 	if U.pierceMaxSlider then U.pierceMaxSlider.row.Visible = CONFIG.IgnoreWallsShots end
+	if U.bypassBtn then U.bypassBtn.Text = "Bypass: " .. CONFIG.BypassLevel end
+	if U.speedModeBtn then U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode end
+	if U.flyModeBtn then U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode end
+	if U.immortalModeBtn then U.immortalModeBtn.Text = "Immortal: " .. CONFIG.ImmortalMode end
 	pcall(F.buildCrosshair)
 	pcall(F.updateCount)
 end
@@ -5551,8 +5733,20 @@ function F.applyConfig(data)
 	CONFIG.CrosshairSize = math.clamp(CONFIG.CrosshairSize or 26, 12, 60)
 	CONFIG.CrosshairSpinSpeed = math.clamp(CONFIG.CrosshairSpinSpeed or 90, 0, 720)
 	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
+	CONFIG.NoclipRadius = math.clamp(tonumber(CONFIG.NoclipRadius) or 22, 8, 60)
+	CONFIG.SpeedAccel = math.clamp(tonumber(CONFIG.SpeedAccel) or 120, 20, 2000)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
+
+	local okBL = false
+	for _, v in ipairs({ "Off", "Soft", "Hard" }) do if v == CONFIG.BypassLevel then okBL = true end end
+	if not okBL then CONFIG.BypassLevel = "Soft" end
+	CONFIG.Bypass = CONFIG.BypassLevel ~= "Off"
+	if CONFIG.SpeedMode ~= "Safe" and CONFIG.SpeedMode ~= "Normal" and CONFIG.SpeedMode ~= "Raw" then
+		CONFIG.SpeedMode = "Safe"
+	end
+	if CONFIG.FlyMode ~= "Safe" and CONFIG.FlyMode ~= "Raw" then CONFIG.FlyMode = "Safe" end
+	if CONFIG.ImmortalMode ~= "Safe" and CONFIG.ImmortalMode ~= "Raw" then CONFIG.ImmortalMode = "Safe" end
 
 	local okFm = false
 	for _, v in ipairs(S.FIRE_METHODS) do if v == CONFIG.AutoFireMethod then okFm = true end end
@@ -5589,8 +5783,8 @@ function F.applyConfig(data)
 	end
 
 	if State.Speed then F.applySpeed(true)
-	else local hum = F.getHum(); if hum then hum.WalkSpeed = originalSpeed end end
-	if State.Fly then F.enableFly() else F.stopFly() end
+	else local hum = F.getHum(); if hum then hum.WalkSpeed = S.baseWalk or originalSpeed end end
+	if State.Fly then F.enableFly() else F.stopFly(false) end
 	if State.Spin then F.startSpin() else F.stopSpin() end
 	if State.Immortal then F.bindImmortal() else F.unbindImmortal() end
 	if not State.NoClip then F.noclipRestore() end
@@ -5607,7 +5801,7 @@ function F.applyConfig(data)
 	pcall(F.buildCrosshair)
 	S.crossPos = nil
 	F.setStreamMode(CONFIG.StreamMode == true)
-	if CONFIG.Bypass then pcall(F.stealthScrub) end
+	if F.bypassOn() then pcall(F.stealthScrub) end
 	if State.Ghost then pcall(F.ghostOn) end
 	F.refreshUI()
 end
@@ -6108,6 +6302,7 @@ task.defer(function()
 	pcall(F.bindAnimator)
 	pcall(F.scanToolsFire)
 	pcall(F.recomputeDisc)
+	pcall(F.captureBaseline)
 	pcall(F.buildCrosshair)
 	pcall(F.ghostRender)
 	pcall(setThemeUI, false)
@@ -6488,11 +6683,13 @@ function F.noteErr(e)
 	end
 end
 
-function F.flyStep()
+function F.flyStep(dt)
 	if not (State.Fly and S.flyBV and S.flyBV.Parent and S.flyHRP and S.flyHum) then return end
 	local move = S.flyHum.MoveDirection
 	local vert = (S.flyUp and 1 or 0) + (S.flyDown and -1 or 0)
-	local vel = Vector3.new(0, vert * CONFIG.FlySpeed, 0)
+	local speed = tonumber(CONFIG.FlySpeed) or 60
+	if CONFIG.FlyMode == "Safe" then speed = math.min(speed, 60) end
+	local vel = Vector3.new(0, vert * speed, 0)
 	if move.Magnitude > 0.01 then
 		local cam = F.getCam()
 		if cam then
@@ -6507,16 +6704,14 @@ function F.flyStep()
 				flat = Vector3.new(hf.X, 0, hf.Z)
 				if flat.Magnitude > 0.001 then flat = flat.Unit else flat = Vector3.new(0, 0, -1) end
 			end
-			local x = move:Dot(right)
-			local z = move:Dot(flat)
-			local dir = fwd * z + right * x
-			if dir.Magnitude > 0.001 then
-				vel = vel + dir.Unit * CONFIG.FlySpeed
-			end
+			local dir = fwd * move:Dot(flat) + right * move:Dot(right)
+			if dir.Magnitude > 0.001 then vel += dir.Unit * speed end
 		else
-			vel = vel + move * CONFIG.FlySpeed
+			vel += move * speed
 		end
 	end
+	local maxV = speed * 1.15
+	if vel.Magnitude > maxV then vel = vel.Unit * maxV end
 	S.flyBV.Velocity = vel
 end
 
@@ -6792,7 +6987,7 @@ function F.stepRaw(dt)
 
 	if State.Fly then
 		if S.flyBV and S.flyBV.Parent and S.flyHRP and S.flyHum then
-			pcall(F.flyStep)
+			pcall(F.flyStep, dt)
 		else
 			pcall(F.startFly)
 		end
@@ -6902,7 +7097,7 @@ function F.stepRaw(dt)
 		if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
 		if State.NightSky then tags[#tags + 1] = "NIGHT" end
 		if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
-		if CONFIG.Bypass then tags[#tags + 1] = "BYPASS" end
+		if F.bypassOn() then tags[#tags + 1] = "BYPASS/" .. CONFIG.BypassLevel end
 		U.statusLabel.Text = "FEKAS0" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
 		U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 	end
@@ -7035,10 +7230,11 @@ local boundOK = pcall(function()
 end)
 if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 
+pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.0.0 loaded")
+print("[FEKAS0] v1.1.0 loaded")
 
 ENV.FEKAS0Unload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
