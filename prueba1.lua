@@ -9,6 +9,7 @@ local GuiService       = game:GetService("GuiService")
 local TweenService     = game:GetService("TweenService")
 local HttpService      = game:GetService("HttpService")
 local CollectionService = game:GetService("CollectionService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local LocalPlayer = Players.LocalPlayer
 local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -29,7 +30,6 @@ if ENV.FlexzinUnload then pcall(ENV.FlexzinUnload) end
 local CONNS = {}
 local F, U, S, T, C, L = {}, {}, {}, {}, {}, {}
 
--- UserGameSettings (via UserSettings, con fallback)
 local UGS_CACHE = nil
 local function getUGS()
 	if UGS_CACHE then return UGS_CACHE end
@@ -188,6 +188,7 @@ local CONFIG = {
 	AimPart = "Head",
 	Mode = "Vectored",
 	AimMode = "Automatic",
+	AimEngine = "Auto",
 	AimLookFov = 90,
 	Prediction = 0.03,
 	PingComp = 0.3,
@@ -196,6 +197,12 @@ local CONFIG = {
 	Sticky = true,
 	StickyTime = 0.6,
 	StickyBias = 1.35,
+	AimSmooth = 26,
+	AutoFire = false,
+	AutoFireDelay = 0.12,
+	AutoFireHold = 0.05,
+	AutoFireVisible = true,
+	AutoFireAlign = 4,
 	CountSize = 24,
 	TeamCheck = false,
 	TeamAttr = true,
@@ -245,7 +252,6 @@ local CONFIG = {
 	StreamOnlyCheats = false,
 	StreamKey = Enum.KeyCode.RightControl,
 
-	-- CROSSHAIR
 	CrosshairSpin = true,
 	CrosshairSpinSpeed = 90,
 	CrosshairSize = 26,
@@ -256,7 +262,6 @@ local CONFIG = {
 	CrosshairGlow = true,
 	CrosshairShiftLock = false,
 
-	-- IGNORE WALLS (balas atraviesan)
 	IgnoreWallsShots = false,
 	IgnoreWallsOnlyShoot = false,
 	IgnoreWallsMax = 12,
@@ -293,9 +298,13 @@ S.SKEL_R6 = {
 }
 
 S.BOX_KEYS = {
-	"Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart",
-	"LeftFoot", "RightFoot", "Left Leg", "Right Leg", "LeftUpperLeg", "RightUpperLeg",
+	"Head", "HumanoidRootPart", "UpperTorso", "Torso", "LowerTorso",
+	"LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg",
+	"LeftHand", "RightHand", "LeftLowerArm", "RightLowerArm",
 }
+
+S.HP_NAMES = { "Health", "health", "HP", "hp", "Vida", "vida", "CurrentHealth", "HealthValue" }
+S.MAXHP_NAMES = { "MaxHealth", "maxhealth", "MaxHP", "maxhp", "MaxHealthValue" }
 
 S.TEAM_ATTRS_STRONG = {
 	"Team", "team", "TEAM", "TeamName", "teamName", "TeamID", "teamID", "TeamId", "teamId",
@@ -332,6 +341,7 @@ S.charPartsCache = setmetatable({}, { __mode = "k" })
 S.bonesCache     = setmetatable({}, { __mode = "k" })
 S.losCache       = setmetatable({}, { __mode = "k" })
 S.roleCache      = setmetatable({}, { __mode = "k" })
+S.hpCache        = setmetatable({}, { __mode = "k" })
 
 S.hbT = 0
 S.fireUntil = 0
@@ -369,6 +379,21 @@ S.curTarget = nil
 S.shiftLockOn = false
 S.frameId = 0
 S.shiftAimCache = { frame = -1, pos = nil }
+
+S.camMode = "cframe"
+S.camFail = 0
+S.camCheck = nil
+S.camSavedType = nil
+S.camAnchorSubj = nil
+S.camAnchorOff = nil
+S.mouseLocked = false
+S.mouseLockedPrev = nil
+S.camAimPos = nil
+S.camAimChar = nil
+
+S.autoFireNext = 0
+S.autoFireHoldUntil = 0
+S.autoShots = 0
 
 S.pierceDepth = 0
 S.losInside = false
@@ -428,7 +453,7 @@ local function wipeOld(container)
 	local ok, kids = pcall(function() return container:GetChildren() end)
 	if not ok or not kids then return end
 	for _, c in ipairs(kids) do
-		local o, tag = pcall(function() return c:GetAttribute("Flexzin") end)
+		local o, tag = pcall(function() c:GetAttribute("Flexzin") end)
 		if o and tag then pcall(function() c:Destroy() end) end
 	end
 end
@@ -498,7 +523,6 @@ local SCREEN_SIZE = F.getViewport()
 if SCREEN_SIZE.X < 10 or SCREEN_SIZE.Y < 10 then SCREEN_SIZE = Vector2.new(1280, 720) end
 local TOPBAR = 0
 
--- FOV escalado a la resolucion (referencia 720p) para que mida lo mismo en cualquier pantalla
 function F.fovScale()
 	local y = SCREEN_SIZE.Y
 	if y < 10 then y = 720 end
@@ -540,7 +564,7 @@ function F.mouseAbs()
 end
 
 function F.getAimPoint()
-	if CONFIG.AimAtMouse and not IS_MOBILE then
+	if CONFIG.AimAtMouse and not IS_MOBILE and S.camMode ~= "mouse" then
 		local m = F.mouseAbs()
 		return Vector2.new(m.X - GUI_OFF.X, m.Y - GUI_OFF.Y)
 	end
@@ -570,6 +594,7 @@ function F.isFiring()
 		end
 	end
 	if (S.fireUntil or 0) > os.clock() then return true end
+	if (S.autoFireHoldUntil or 0) > os.clock() then return true end
 	return false
 end
 
@@ -715,6 +740,71 @@ function F.findPart(char, names)
 		if p and p:IsA("BasePart") then return p end
 	end
 	return nil
+end
+
+-- ===== VIDA: humanoid + atributos + valores custom =====
+local function pickNum(container, names)
+	if not container then return nil end
+	for _, n in ipairs(names) do
+		local o, v = pcall(function() return container:GetAttribute(n) end)
+		if o and typeof(v) == "number" then return { obj = container, key = n, attr = true } end
+	end
+	for _, n in ipairs(names) do
+		local c = container:FindFirstChild(n)
+		if c and (c:IsA("NumberValue") or c:IsA("IntValue")) then return { obj = c, attr = false } end
+	end
+	return nil
+end
+
+local function readPick(p)
+	if not p or not p.obj or not p.obj.Parent then return nil end
+	if p.attr then
+		local o, v = pcall(function() return p.obj:GetAttribute(p.key) end)
+		if o and typeof(v) == "number" then return v end
+		return nil
+	end
+	return p.obj.Value
+end
+
+function F.hpRecord(char)
+	local rec = { t = os.clock() }
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hpP = pickNum(char, S.HP_NAMES)
+	local mxP = pickNum(char, S.MAXHP_NAMES)
+	if not (hpP and mxP) and hum then
+		hpP = hpP or pickNum(hum, S.HP_NAMES)
+		mxP = mxP or pickNum(hum, S.MAXHP_NAMES)
+	end
+	if hpP and mxP then
+		rec.mode, rec.hp, rec.mx, rec.ok = "custom", hpP, mxP, true
+	elseif hum and hum.MaxHealth > 0 then
+		rec.mode, rec.hum, rec.ok = "hum", hum, true
+	else
+		rec.ok = false
+	end
+	S.hpCache[char] = rec
+	return rec
+end
+
+function F.getHP(char)
+	local rec = S.hpCache[char]
+	if not rec or os.clock() - rec.t > 0.5 then rec = F.hpRecord(char) end
+	if not rec.ok then return nil end
+	local h, m
+	if rec.mode == "hum" then
+		if not rec.hum.Parent then S.hpCache[char] = nil; return nil end
+		h, m = rec.hum.Health, rec.hum.MaxHealth
+	else
+		h, m = readPick(rec.hp), readPick(rec.mx)
+		if not h or not m then
+			rec = F.hpRecord(char)
+			if not rec.ok then return nil end
+			if rec.mode == "hum" then h, m = rec.hum.Health, rec.hum.MaxHealth
+			else h, m = readPick(rec.hp), readPick(rec.mx) end
+		end
+	end
+	if not h or not m or m <= 0 then return nil end
+	return math.clamp(h, 0, m), m
 end
 
 function F.autoSkeleton(char)
@@ -1021,6 +1111,7 @@ F.bind(Players.PlayerRemoving, function(p)
 	if ch then
 		S.charPartsCache[ch] = nil
 		S.bonesCache[ch] = nil
+		S.hpCache[ch] = nil
 	end
 end)
 
@@ -1400,7 +1491,7 @@ function F.magnetStep(dt)
 	end
 end
 
--- SILENT
+-- SILENT (sin cambios)
 function F.silentAllows()
 	if State.CrosshairShiftLock and S.shiftLockOn then return true end
 	if CONFIG.Mode ~= "Silent" then return false end
@@ -1415,14 +1506,15 @@ end
 
 function F.redirectDir(origin, dir)
 	if typeof(dir) ~= "Vector3" then return dir end
-	if dir.Magnitude < 0.5 then return dir end
+	local mag = dir.Magnitude
+	if mag < 1e-4 then return dir end
 	if S.skipRedirect then return dir end
 
 	if State.CrosshairShiftLock and S.shiftLockOn then
 		local p = F.crosshairAimPos()
 		if p then
 			local d = p - origin
-			if d.Magnitude > 0.001 then return d.Unit * dir.Magnitude end
+			if d.Magnitude > 0.001 then return d.Unit * mag end
 		end
 	end
 
@@ -1431,7 +1523,7 @@ function F.redirectDir(origin, dir)
 	if CONFIG.SilentSoloDisparo and not F.isFiring() then return dir end
 	local d = S.aimPos - origin
 	if d.Magnitude < 0.001 then return dir end
-	return d.Unit * dir.Magnitude
+	return d.Unit * mag
 end
 
 function F.aimRay()
@@ -1468,7 +1560,7 @@ function F.hasLOS(part, ttl)
 	return v
 end
 
--- SHIFT LOCK NATIVO (solo lectura) / CROSSHAIR AIM
+-- SHIFT LOCK NATIVO
 function F.nativeShiftLock()
 	local ok, mb = pcall(function() return UserInputService.MouseBehavior end)
 	if ok and mb == Enum.MouseBehavior.LockCenter then return true end
@@ -1707,8 +1799,8 @@ function F.findTarget()
 	local camPos = c.CFrame.Position
 	local now = os.clock()
 	local ignoreWalls = CONFIG.AimIgnoreWalls or State.CrosshairFollow
+	local bias = CONFIG.AutoFire and 6 or (CONFIG.StickyBias or 1.35)
 
-	-- histeresis: si ya hay target fijado y sigue en FOV, solo se cambia por uno claramente mejor
 	local stickyPart, stickyScore, stickyValid = nil, math.huge, false
 	if CONFIG.Sticky and S.stickyChar and S.stickyChar.Parent and now < S.stickyUntil then
 		local hum = S.stickyChar:FindFirstChildOfClass("Humanoid")
@@ -1761,7 +1853,7 @@ function F.findTarget()
 
 	S.dbgTargets, S.dbgInFov = total, inFov
 
-	if stickyValid and (not best or stickyScore <= bestScore * (CONFIG.StickyBias or 1.35)) then
+	if stickyValid and (not best or stickyScore <= bestScore * bias) then
 		S.stickyUntil = now + CONFIG.StickyTime
 		return stickyPart
 	end
@@ -1876,7 +1968,7 @@ function F.hideESP(d)
 	d.hpFill.Visible = false
 	for _, f in ipairs(d.box) do f.Visible = false end
 	for _, f in ipairs(d.skel) do f.Visible = false end
-	if d.hl then d.hl.Enabled = false end
+	if d.hl and d.hl.Enabled then d.hl.Enabled = false end
 end
 
 function F.fadeIn(d)
@@ -1893,39 +1985,54 @@ function F.fadeIn(d)
 	F.tween(d.hpFill, { BackgroundTransparency = 0 }, 0.18)
 end
 
--- caja usando solo partes ancla (mucho menos costoso que recorrer todos los huesos)
 function F.bodyBox(char)
-	local list = {}
-	for _, n in ipairs(S.BOX_KEYS) do
-		local p = char:FindFirstChild(n)
+	local minX, minY, minZ = math.huge, math.huge, math.huge
+	local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+	local n = 0
+	local function push(v)
+		n += 1
+		if v.X < minX then minX = v.X end
+		if v.X > maxX then maxX = v.X end
+		if v.Y < minY then minY = v.Y end
+		if v.Y > maxY then maxY = v.Y end
+		if v.Z < minZ then minZ = v.Z end
+		if v.Z > maxZ then maxZ = v.Z end
+	end
+	for _, key in ipairs(S.BOX_KEYS) do
+		local p = char:FindFirstChild(key)
 		if p and p:IsA("BasePart") and p.Transparency < 1 then
-			list[#list + 1] = p
+			push(p.Position)
+			if key == "Head" then
+				push(p.Position + Vector3.new(0, p.Size.Y * 0.5 + 0.15, 0))
+			end
 		end
 	end
-	if #list < 2 then list = F.charParts(char) end
-	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+	if n < 2 then
+		for _, p in ipairs(F.charParts(char)) do push(p.Position) end
+	end
+	if n < 2 then return nil end
+	minX, minY, minZ = minX - 0.2, minY - 0.2, minZ - 0.2
+	maxX, maxY, maxZ = maxX + 0.2, maxY + 0.2, maxZ + 0.2
+	local minSX, minSY, maxSX, maxSY = math.huge, math.huge, -math.huge, -math.huge
 	local pts = 0
-	for _, p in ipairs(list) do
-		local cf = p.CFrame
-		local hx, hy, hz = p.Size.X * 0.5, p.Size.Y * 0.5, p.Size.Z * 0.5
-		for sx = -1, 1, 2 do
-			for sy = -1, 1, 2 do
-				for sz = -1, 1, 2 do
-					local sp = F.worldToScreen(cf * Vector3.new(sx * hx, sy * hy, sz * hz))
-					if sp then
-						pts += 1
-						if sp.X < minX then minX = sp.X end
-						if sp.X > maxX then maxX = sp.X end
-						if sp.Y < minY then minY = sp.Y end
-						if sp.Y > maxY then maxY = sp.Y end
-					end
+	for sx = 0, 1 do
+		for sy = 0, 1 do
+			for sz = 0, 1 do
+				local wp = Vector3.new(sx == 0 and minX or maxX, sy == 0 and minY or maxY, sz == 0 and minZ or maxZ)
+				local sp = F.worldToScreen(wp)
+				if sp then
+					pts += 1
+					if sp.X < minSX then minSX = sp.X end
+					if sp.X > maxSX then maxSX = sp.X end
+					if sp.Y < minSY then minSY = sp.Y end
+					if sp.Y > maxSY then maxSY = sp.Y end
 				end
 			end
 		end
 	end
-	if pts < 3 or minX == math.huge then return nil end
-	if (maxX - minX) < 1 or (maxY - minY) < 1 then return nil end
-	return minX, minY, maxX, maxY
+	if pts < 3 or minSX == math.huge then return nil end
+	if (maxSX - minSX) < 1 or (maxSY - minSY) < 1 then return nil end
+	return minSX, minSY, maxSX, maxSY
 end
 
 function F.drawEntry(key, char, label, isBot)
@@ -1935,10 +2042,11 @@ function F.drawEntry(key, char, label, isBot)
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local root = F.getRoot(char)
 	if not root then F.hideESP(d); return end
-	local show = (not hum or hum.Health > 0)
-	if show and not isBot and typeof(key) == "Instance" and key:IsA("Player") then
-		show = F.isEnemyEsp(key)
+	local enemy = true
+	if not isBot and typeof(key) == "Instance" and key:IsA("Player") then
+		enemy = F.isEnemyEsp(key)
 	end
+	local show = (not hum or hum.Health > 0) and enemy
 	local dist = 0
 	if show then
 		dist = (root.Position - c.CFrame.Position).Magnitude
@@ -1991,32 +2099,41 @@ function F.drawEntry(key, char, label, isBot)
 	F.setRect(d.box[4], right, topY, 1, height)
 	for _, f in ipairs(d.box) do
 		f.Visible = State.EspBox
-		f.BackgroundColor3 = boxCol
+		if f.BackgroundColor3 ~= boxCol then f.BackgroundColor3 = boxCol end
 	end
 	local showName = State.EspName or role ~= nil
 	d.name.Visible = showName
 	if showName then
 		local tag = role and (F.roleTag(role) .. " ") or ""
-		d.name.Text = tag .. label
+		local txt = tag .. label
+		if d.name.Text ~= txt then d.name.Text = txt end
 		d.name.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(topY - 4))
-		d.name.TextColor3 = roleCol or C.WHITE
+		local tc = roleCol or C.WHITE
+		if d.name.TextColor3 ~= tc then d.name.TextColor3 = tc end
 	end
-	local feetY = botY + 4
-	local maxHp = (hum and hum.MaxHealth > 0) and hum.MaxHealth or 100
-	local ratio = math.clamp((hum and hum.Health or 100) / maxHp, 0, 1)
+
+	-- barra de vida: humanoid o valores/atributos custom
+	local hp, maxHp = F.getHP(char)
+	local ratio = (hp and maxHp and maxHp > 0) and math.clamp(hp / maxHp, 0, 1) or 0
 	local hc = F.healthColor(ratio)
 	local barX = left - 6
-	d.hpBg.Visible = State.EspHealth
-	d.hpFill.Visible = State.EspHealth
-	d.hpBg.BackgroundColor3 = Color3.fromRGB(26, 22, 32)
-	d.hpBg.Size = UDim2.fromOffset(3, height)
-	d.hpBg.Position = UDim2.fromOffset(math.floor(barX + 0.5), math.floor(botY + 0.5))
-	d.hpFill.BackgroundColor3 = hc
-	d.hpFill.Size = UDim2.fromOffset(3, math.max(1, height * ratio))
-	d.hpFill.Position = UDim2.fromOffset(math.floor(barX + 0.5), math.floor(botY + 0.5))
-	d.hpText.Visible = State.EspHealth
-	if State.EspHealth then
-		d.hpText.Text = math.floor((hum and hum.Health or 0) + 0.5) .. " HP"
+	local showHp = State.EspHealth and hp ~= nil
+	d.hpBg.Visible = showHp
+	d.hpFill.Visible = showHp
+	if showHp then
+		local bgc = Color3.fromRGB(26, 22, 32)
+		if d.hpBg.BackgroundColor3 ~= bgc then d.hpBg.BackgroundColor3 = bgc end
+		d.hpBg.Size = UDim2.fromOffset(3, height)
+		d.hpBg.Position = UDim2.fromOffset(math.floor(barX + 0.5), math.floor(botY + 0.5))
+		d.hpFill.BackgroundColor3 = hc
+		d.hpFill.Size = UDim2.fromOffset(3, math.max(1, height * ratio))
+		d.hpFill.Position = UDim2.fromOffset(math.floor(barX + 0.5), math.floor(botY + 0.5))
+	end
+	local feetY = botY + 4
+	d.hpText.Visible = showHp
+	if showHp then
+		local txt = math.floor(hp + 0.5) .. " / " .. math.floor(maxHp + 0.5)
+		if d.hpText.Text ~= txt then d.hpText.Text = txt end
 		d.hpText.TextColor3 = hc
 		d.hpText.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(feetY))
 		feetY += 15
@@ -2030,7 +2147,7 @@ function F.drawEntry(key, char, label, isBot)
 	d.line.Visible = State.EspLine
 	if State.EspLine then
 		d.line.BackgroundTransparency = 0
-		d.line.BackgroundColor3 = C.WHITE
+		if d.line.BackgroundColor3 ~= C.WHITE then d.line.BackgroundColor3 = C.WHITE end
 		local cxCentro = math.floor(SCREEN_SIZE.X / 2)
 		local from, to
 		if CONFIG.LineMode == "Bottom" then
@@ -2059,7 +2176,7 @@ function F.drawEntry(key, char, label, isBot)
 					local l = d.skel[used]
 					if not l then l = F.newLine(); d.skel[used] = l end
 					l.BackgroundTransparency = 0
-					l.BackgroundColor3 = boxCol
+					if l.BackgroundColor3 ~= boxCol then l.BackgroundColor3 = boxCol end
 					l.ZIndex = 3
 					F.setLine(l, sa, sb, 1)
 					l.Visible = true
@@ -2068,13 +2185,20 @@ function F.drawEntry(key, char, label, isBot)
 		end
 	end
 	for i = used + 1, #d.skel do d.skel[i].Visible = false end
-	local esAliado = (not isBot) and (not F.isEnemyEsp(key))
-	d.hl.Adornee = char
-	d.hl.FillColor = col
-	d.hl.OutlineColor = col
-	d.hl.FillTransparency = esAliado and 0.75 or 0.42
-	d.hl.OutlineTransparency = esAliado and 0.55 or 0
-	d.hl.Enabled = State.EspHighlight and not CONFIG.StreamMode
+	if State.EspHighlight and not CONFIG.StreamMode then
+		if d.hl.Adornee ~= char then d.hl.Adornee = char end
+		if d.hl.FillColor ~= col then
+			d.hl.FillColor = col
+			d.hl.OutlineColor = col
+		end
+		local ft = enemy and 0.42 or 0.75
+		local ot = enemy and 0 or 0.55
+		if d.hl.FillTransparency ~= ft then d.hl.FillTransparency = ft end
+		if d.hl.OutlineTransparency ~= ot then d.hl.OutlineTransparency = ot end
+		if not d.hl.Enabled then d.hl.Enabled = true end
+	else
+		if d.hl.Enabled then d.hl.Enabled = false end
+	end
 	if State.EspBox or State.EspName or State.EspHealth or State.EspDist or role then
 		F.fadeIn(d)
 	else
@@ -3102,6 +3226,7 @@ F.bind(LocalPlayer.CharacterAdded, function(c)
 	if c then
 		S.charPartsCache[c] = nil
 		S.bonesCache[c] = nil
+		S.hpCache[c] = nil
 	end
 	pcall(F.updateFilter)
 	pcall(F.bindAnimator)
@@ -3488,7 +3613,7 @@ verTag.BackgroundTransparency = 1
 verTag.Font = Enum.Font.GothamBold
 verTag.TextSize = 11
 verTag.TextColor3 = C.SUB
-verTag.Text = "v50.0"
+verTag.Text = "v50.3"
 verTag.ZIndex = 7
 verTag.Parent = U.main
 
@@ -3874,6 +3999,9 @@ function F.refreshFov()
 	U.fovCircle.Size = UDim2.fromOffset(px * 2, px * 2)
 end
 
+S.ENGINE_LABEL = { cframe = "Camera", mouse = "Mouse", forced = "Forced", silent = "Silent" }
+S.ENGINE_ORDER = { "Auto", "Mouse", "Camera", "Forced", "Silent" }
+
 function F.refreshModeUI()
 	if not U.modeBtn then return end
 	local vect = (CONFIG.Mode == "Vectored")
@@ -3881,6 +4009,11 @@ function F.refreshModeUI()
 	U.modeBtn.Visible = true
 	if U.aimModeSel then U.aimModeSel.Visible = vect end
 	if U.silentSel then U.silentSel.Visible = (not vect) end
+	if U.engineBtn then
+		U.engineBtn.Visible = vect
+		local lbl = (CONFIG.AimEngine == "Auto") and "Auto" or (S.ENGINE_LABEL[S.camMode] or "Auto")
+		U.engineBtn.Text = "Engine: " .. lbl
+	end
 end
 
 -- AIMBOT
@@ -3899,13 +4032,43 @@ U.modeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.modeBtn)
 U.modeBtn.MouseButton1Click:Connect(function()
 	CONFIG.Mode = (CONFIG.Mode == "Vectored") and "Silent" or "Vectored"
-	if CONFIG.Mode == "Silent" and not CONFIG.Hooks then
-		CONFIG.Hooks = true
-		if U.hooksToggle and U.toggleRender[U.hooksToggle] then U.toggleRender[U.hooksToggle](true) end
-		pcall(F.installSilentHooks)
+	if CONFIG.Mode == "Silent" then
+		pcall(F.setCamMode, "silent", false)
+		if not CONFIG.Hooks then
+			CONFIG.Hooks = true
+			if U.hooksToggle and U.toggleRender[U.hooksToggle] then U.toggleRender[U.hooksToggle](true) end
+			pcall(F.installSilentHooks)
+		end
+	else
+		if S.camMode == "silent" then pcall(F.setCamMode, "cframe", false) end
+		CONFIG.Mode = "Vectored"
 	end
 	F.refreshModeUI()
 	F.notify("Mode: " .. CONFIG.Mode)
+end)
+
+U.engineBtn = F.makeButton(U.pageAimbot, "Engine: Auto", 2.5, 14)
+U.engineBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.engineBtn)
+U.engineBtn.Visible = CONFIG.Mode == "Vectored"
+U.engineBtn.MouseButton1Click:Connect(function()
+	local idx = 1
+	for i, m in ipairs(S.ENGINE_ORDER) do if m == CONFIG.AimEngine then idx = i end end
+	idx = idx % #S.ENGINE_ORDER + 1
+	CONFIG.AimEngine = S.ENGINE_ORDER[idx]
+	if CONFIG.AimEngine == "Auto" then
+		F.setCamMode((typeof(mousemoverel) == "function") and "mouse" or "cframe", false)
+	elseif CONFIG.AimEngine == "Camera" then
+		F.setCamMode("cframe", false)
+	elseif CONFIG.AimEngine == "Mouse" then
+		F.setCamMode("mouse", false)
+	elseif CONFIG.AimEngine == "Forced" then
+		F.setCamMode("forced", false)
+	elseif CONFIG.AimEngine == "Silent" then
+		F.setCamMode("silent", false)
+	end
+	F.refreshModeUI()
+	F.notify("Engine: " .. CONFIG.AimEngine)
 end)
 
 U.aimModeSel = F.makeButton(U.pageAimbot, "Aim: " .. CONFIG.AimMode, 3, 14)
@@ -3956,6 +4119,10 @@ end, 1, CONFIG.AimSpeedMax, 5, function(v)
 	return tostring(math.floor(v + 0.5))
 end)
 
+U.smoothSlider = F.makeSlider(U.pageAimbot, 7.5, "Suavizado de camara", function() return CONFIG.AimSmooth end, function(v)
+	CONFIG.AimSmooth = v
+end, 6, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
+
 U.distSlider = F.makeSlider(U.pageAimbot, 8, "Distance", function() return CONFIG.MaxDistance end, function(v)
 	CONFIG.MaxDistance = v
 end, 50, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
@@ -3979,6 +4146,18 @@ F.makeToggle(U.pageAimbot, 12, "Ignore team", function() return CONFIG.TeamCheck
 F.makeToggle(U.pageAimbot, 13, "Ignore walls (target)", function() return CONFIG.AimIgnoreWalls end, function(v) CONFIG.AimIgnoreWalls = v end)
 F.makeToggle(U.pageAimbot, 14, "Aim at cursor", function() return CONFIG.AimAtMouse end, function(v) CONFIG.AimAtMouse = v end)
 F.makeToggle(U.pageAimbot, 15, "Sticky target", function() return CONFIG.Sticky end, function(v) CONFIG.Sticky = v end)
+
+F.makeToggle(U.pageAimbot, 16, "Auto fire (FOV + visible)", function() return CONFIG.AutoFire end, function(v)
+	CONFIG.AutoFire = v
+	S.autoFireNext = 0
+end)
+F.makeToggle(U.pageAimbot, 17, "Auto fire: solo visibles", function() return CONFIG.AutoFireVisible end, function(v) CONFIG.AutoFireVisible = v end)
+U.autoDelaySlider = F.makeSlider(U.pageAimbot, 18, "Auto fire: cadencia", function() return CONFIG.AutoFireDelay end, function(v)
+	CONFIG.AutoFireDelay = v
+end, 0.05, 1, 0.01, function(v) return string.format("%.2fs", v) end)
+U.autoAlignSlider = F.makeSlider(U.pageAimbot, 19, "Auto fire: margen de error", function() return CONFIG.AutoFireAlign end, function(v)
+	CONFIG.AutoFireAlign = v
+end, 1, 20, 1, function(v) return tostring(math.floor(v + 0.5)) .. " deg" end)
 
 -- ESP
 F.makeToggle(U.pageEsp, 1, "Esp Line", function() return State.EspLine end, function(v) State.EspLine = v end)
@@ -4656,9 +4835,12 @@ function F.applyConfig(data)
 	CONFIG.MaxDistance = math.clamp(CONFIG.MaxDistance, 50, 500)
 	CONFIG.EspDistance = math.clamp(CONFIG.EspDistance, 50, 500)
 	CONFIG.AimSpeed = math.clamp(CONFIG.AimSpeed, 1, CONFIG.AimSpeedMax)
+	CONFIG.AimSmooth = math.clamp(CONFIG.AimSmooth or 26, 6, 60)
 	CONFIG.Prediction = math.clamp(CONFIG.Prediction or 0.03, 0, 0.25)
 	CONFIG.PingComp = math.clamp(CONFIG.PingComp or 0.3, 0, 1)
 	CONFIG.StickyTime = math.clamp(CONFIG.StickyTime or 0.6, 0, 2)
+	CONFIG.AutoFireDelay = math.clamp(CONFIG.AutoFireDelay or 0.12, 0.05, 1)
+	CONFIG.AutoFireAlign = math.clamp(CONFIG.AutoFireAlign or 4, 1, 20)
 	CONFIG.OptFogEnd = math.clamp(CONFIG.OptFogEnd, 100, 2000)
 	CONFIG.CountSize = math.clamp(CONFIG.CountSize or 24, 10, 45)
 	CONFIG.CrosshairSize = math.clamp(CONFIG.CrosshairSize or 26, 12, 60)
@@ -4666,6 +4848,15 @@ function F.applyConfig(data)
 	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
+
+	local okEng = false
+	for _, v in ipairs(S.ENGINE_ORDER) do if v == CONFIG.AimEngine then okEng = true end end
+	if not okEng then CONFIG.AimEngine = "Auto" end
+	if CONFIG.AimEngine == "Camera" then S.camMode = "cframe"
+	elseif CONFIG.AimEngine == "Forced" then S.camMode = "forced"
+	elseif CONFIG.AimEngine == "Silent" then S.camMode = "silent"; CONFIG.Mode = "Silent"
+	elseif CONFIG.AimEngine == "Mouse" then S.camMode = "mouse"
+	else S.camMode = (typeof(mousemoverel) == "function") and "mouse" or "cframe" end
 
 	local legacyLvl = { Suave = "Soft", Medio = "Medium", Maximo = "Max" }
 	if legacyLvl[CONFIG.OptLevel] then CONFIG.OptLevel = legacyLvl[CONFIG.OptLevel] end
@@ -4701,7 +4892,9 @@ function F.applyConfig(data)
 	if State.Optimizer then pcall(F.optimizerOn) end
 	pcall(F.nightOff)
 	if State.NightSky then pcall(F.nightOn) end
-	if State.CrosshairShiftLock or CONFIG.Hooks or CONFIG.IgnoreWallsShots then pcall(F.installSilentHooks) end
+	if State.CrosshairShiftLock or CONFIG.Hooks or CONFIG.IgnoreWallsShots or CONFIG.Mode == "Silent" then
+		pcall(F.installSilentHooks)
+	end
 	pcall(F.buildCrosshair)
 	S.crossPos = nil
 	F.setStreamMode(CONFIG.StreamMode == true)
@@ -5542,7 +5735,7 @@ function F.flyStep()
 	S.flyBV.Velocity = vel
 end
 
--- rotacion por eje-angulo: nunca sobrepasa ni se va al lado contrario
+-- rotacion eje-angulo: no sobrepasa ni se va al lado contrario
 function F.rotateCamToward(curCF, fromDir, toDir, step)
 	local axis = fromDir:Cross(toDir)
 	local dot = math.clamp(fromDir:Dot(toDir), -1, 1)
@@ -5558,6 +5751,134 @@ function F.rotateCamToward(curCF, fromDir, toDir, step)
 	return CFrame.new(curCF.Position) * CFrame.fromAxisAngle(axis, s) * curCF.Rotation
 end
 
+-- delta de raton en pixeles (evita pelear con la camara del juego y evita el rebote al soltar)
+function F.mouseAimApply(c, curCF, targetPos, alpha)
+	if typeof(mousemoverel) ~= "function" then return false end
+	local vp = c.ViewportSize
+	if vp.X < 10 or vp.Y < 10 then return false end
+	local rel = curCF:VectorToObjectSpace(targetPos - curCF.Position)
+	local flat = math.sqrt(rel.X * rel.X + rel.Z * rel.Z)
+	if flat < 1e-4 then return false end
+	local yaw = math.atan2(rel.X, -rel.Z)
+	local pitch = math.atan2(rel.Y, flat)
+	local fov = math.rad(c.FieldOfView)
+	local pxPerRad = (vp.Y * 0.5) / math.tan(fov * 0.5)
+	local aspect = vp.X / math.max(vp.Y, 1)
+	local lim = math.max(vp.X, vp.Y)
+	local dx = math.clamp(yaw * pxPerRad * aspect * alpha, -lim, lim)
+	local dy = math.clamp(-pitch * pxPerRad * alpha, -lim, lim)
+	if math.abs(dx) < 0.4 and math.abs(dy) < 0.4 then return true end
+	return (pcall(mousemoverel, dx, dy))
+end
+
+function F.camRestore()
+	local c = F.getCam()
+	if S.camSavedType and c and c.CameraType == Enum.CameraType.Scriptable then
+		pcall(function() c.CameraType = S.camSavedType end)
+	end
+	S.camSavedType, S.camAnchorSubj, S.camAnchorOff = nil, nil, nil
+	if S.mouseLocked then
+		S.mouseLocked = false
+		if S.mouseLockedPrev then
+			pcall(function() UserInputService.MouseBehavior = S.mouseLockedPrev end)
+		end
+		S.mouseLockedPrev = nil
+	end
+end
+
+function F.setCamMode(mode, auto)
+	if S.camMode == mode then return end
+	F.camRestore()
+	S.camMode = mode
+	S.camFail = 0
+	S.camCheck = nil
+	S.camAimPos = nil
+	S.camAimChar = nil
+	if mode == "silent" then
+		CONFIG.Mode = "Silent"
+		CONFIG.Hooks = true
+		pcall(F.installSilentHooks)
+	elseif CONFIG.Mode == "Silent" then
+		CONFIG.Mode = "Vectored"
+	end
+	pcall(F.refreshModeUI)
+	if U.engineBtn then
+		U.engineBtn.Text = "Engine: " .. (CONFIG.AimEngine == "Auto" and "Auto" or (S.ENGINE_LABEL[mode] or "Auto"))
+	end
+	if auto then F.notify("Aim: " .. (S.ENGINE_LABEL[mode] or mode) .. " (auto)", mode ~= "silent") end
+end
+
+function F.camEscalate()
+	if CONFIG.AimEngine ~= "Auto" then return end
+	if S.camMode == "mouse" then
+		F.setCamMode("cframe", true)
+	elseif S.camMode == "cframe" then
+		F.setCamMode("forced", true)
+	elseif S.camMode == "forced" then
+		F.setCamMode("silent", true)
+	end
+end
+
+-- solo cuenta fallos mientras apunta, para no escalar por mover el raton
+function F.camCheckStep(c)
+	if not S.aimActive then S.camFail = 0; S.camCheck = nil; return end
+	if not S.camCheck then return end
+	if S.frameId - S.camCheck.frame > 2 then S.camCheck = nil; return end
+	if S.camMode ~= "cframe" and S.camMode ~= "mouse" and S.camMode ~= "forced" then
+		S.camCheck = nil; return
+	end
+	local look = c.CFrame.LookVector
+	local ePre = math.deg(math.acos(math.clamp(look:Dot(S.camCheck.pre), -1, 1)))
+	local ePost = math.deg(math.acos(math.clamp(look:Dot(S.camCheck.post), -1, 1)))
+	S.camCheck = nil
+	if ePost > ePre + 0.4 and ePost > 1.2 then
+		S.camFail += 1
+	else
+		S.camFail = math.max(0, S.camFail - 1)
+	end
+	if S.camFail >= 12 then F.camEscalate() end
+end
+
+-- AUTO FIRE: dispara solo a lo que esta dentro del circulo FOV y visible
+function F.autoFireStep(target, alignDeg)
+	if not CONFIG.AutoFire or not State.Aimbot then return end
+	if (S.autoFireNext or 0) > os.clock() then return end
+	if not target or not target.Parent then return end
+	local tool = F.heldTool()
+	if not tool then return end
+	local sp = F.worldToScreen(target.Position)
+	if not sp then return end
+	if (sp - F.getAimPoint()).Magnitude > F.getFovPx() then return end
+	if CONFIG.AutoFireVisible and not F.hasLOS(target, 0.08) then return end
+	if CONFIG.Mode == "Vectored" and S.camMode ~= "silent" and alignDeg > (CONFIG.AutoFireAlign or 4) then return end
+
+	local now = os.clock()
+	local hold = math.max(0.02, CONFIG.AutoFireHold or 0.05)
+	S.autoFireNext = now + math.max(0.05, CONFIG.AutoFireDelay or 0.12)
+	S.autoFireHoldUntil = now + hold
+	S.autoShots += 1
+
+	if IS_MOBILE then
+		pcall(function() tool:Activate() end)
+	else
+		local vp = F.getViewport()
+		local x, y = math.floor(vp.X * 0.5), math.floor(vp.Y * 0.5)
+		local okVim = pcall(function()
+			VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+		end)
+		if okVim then
+			task.spawn(function()
+				task.wait(hold)
+				pcall(function()
+					VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+				end)
+			end)
+		else
+			pcall(function() tool:Activate() end)
+		end
+	end
+end
+
 function F.stepRaw(dt)
 	T.dt = dt
 	S.frameId += 1
@@ -5566,6 +5887,7 @@ function F.stepRaw(dt)
 	local vp = c.ViewportSize
 	if vp.X < 1 or vp.Y < 1 then return end
 
+	pcall(F.camCheckStep, c)
 	pcall(F.animStep, dt)
 	pcall(F.shiftLockStep, dt)
 
@@ -5674,10 +5996,16 @@ function F.stepRaw(dt)
 
 	local vectored = (CONFIG.Mode == "Vectored")
 	local modeOK = true
-	if vectored and CONFIG.AimMode == "OnShoot" then modeOK = firing end
+	if vectored and CONFIG.AimMode == "OnShoot" and not CONFIG.AutoFire then modeOK = firing end
 
 	local active = (State.Aimbot and modeOK) or magnetFire
 	S.aimActive = active
+
+	if not active then
+		if S.camSavedType or S.mouseLocked then F.camRestore() end
+		S.camAimPos = nil
+		S.camAimChar = nil
+	end
 
 	local aimPoint = F.getAimPoint()
 	U.fovCircle.Visible = CONFIG.ShowFov and not CONFIG.StreamMode
@@ -5710,17 +6038,19 @@ function F.stepRaw(dt)
 		local hk = "fail"
 		if S.namecallHooked then hk = "namecall" elseif S.directHooksOK then hk = "direct" end
 		U.statusLabel.Text = string.format(
-			"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | fps:%d",
+			"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | eng:%s fail:%d | fps:%d",
 			S.dbgTargets, S.dbgInFov, S.dbgEsp, #botCache, firing and "yes" or "no",
-			SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, math.floor(T.fps + 0.5)
+			SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, S.camMode, S.camFail, math.floor(T.fps + 0.5)
 		)
 		U.statusLabel.Visible = not CONFIG.StreamMode
 	else
 		local tags = {}
 		if State.Aimbot then
 			local t = "MASTER/" .. CONFIG.Mode
+			if vectored then t = t .. "/" .. (S.ENGINE_LABEL[S.camMode] or "?") end
 			if F.isMaxSpeed() then t = t .. " [LOCK]" end
-			if vectored and CONFIG.AimMode == "OnShoot" then
+			if CONFIG.AutoFire then t = t .. " [AF]" end
+			if vectored and CONFIG.AimMode == "OnShoot" and not CONFIG.AutoFire then
 				t = t .. (firing and " [shoot]" or " [wait]")
 			end
 			tags[#tags + 1] = t
@@ -5748,6 +6078,8 @@ function F.stepRaw(dt)
 
 	if not target then
 		S.aimPos = nil
+		S.camAimPos = nil
+		S.camAimChar = nil
 		return
 	end
 
@@ -5760,21 +6092,30 @@ function F.stepRaw(dt)
 		targetPos = targetPos + vel * comp
 	end
 
-	-- silent: posicion exacta, sin suavizado en espacio mundo
 	S.aimPos = targetPos
 
-	local magnetCam = magnetFire and CONFIG.MagnetTipo == "Camera"
-	local doAim = (State.Aimbot and modeOK and vectored) or magnetCam
-	if not doAim then return end
+	-- suavizado del punto de mira solo para la camara (mata el jitter de red)
+	local engine = S.camMode
+	if S.camAimChar ~= target or not S.camAimPos then
+		S.camAimChar = target
+		S.camAimPos = targetPos
+	elseif (targetPos - S.camAimPos).Magnitude > 3 then
+		S.camAimPos = targetPos
+	else
+		local k = math.clamp(dt * (CONFIG.AimSmooth or 26), 0.15, 1)
+		S.camAimPos = S.camAimPos:Lerp(targetPos, k)
+	end
+	local camAim = S.camAimPos
 
 	local curCF = c.CFrame
-	local dir = targetPos - curCF.Position
+	local dir = camAim - curCF.Position
 	local dist = dir.Magnitude
 	if dist < 0.05 then return end
 	dir = dir / dist
 
+	local useMouseRay = CONFIG.AimAtMouse and not IS_MOBILE and engine ~= "mouse" and engine ~= "silent"
 	local fromDir = curCF.LookVector
-	if CONFIG.AimAtMouse and not IS_MOBILE then
+	if useMouseRay then
 		local mp = F.mouseAbs()
 		local okR, ray = pcall(c.ScreenPointToRay, c, mp.X, mp.Y)
 		if okR and ray and ray.Direction.Magnitude > 0.001 then
@@ -5782,22 +6123,76 @@ function F.stepRaw(dt)
 		end
 	end
 
-	local dot = math.clamp(fromDir:Dot(dir), -1, 1)
-	local ang = math.acos(dot)
-	if ang < 0.00035 then return end
+	local ang = math.acos(math.clamp(fromDir:Dot(dir), -1, 1))
+	local alignDeg = math.deg(ang)
+
+	pcall(F.autoFireStep, target, alignDeg)
+
+	local magnetCam = magnetFire and CONFIG.MagnetTipo == "Camera"
+	local doAim = (State.Aimbot and modeOK and vectored) or magnetCam
+	if not doAim then return end
+	if engine == "silent" then return end
+	if ang < 0.0006 then return end
 
 	local snap = F.isMaxSpeed()
 	local alpha = F.speedAlpha(dt)
 	if vectored then alpha = math.min(1, alpha * 1.6) end
 	if snap then alpha = 1 end
 
-	local step = ang * alpha
-	-- tope de velocidad angular (grados/s) para no barrer de golpe
+	-- enganche firme al llegar cerca: evita el temblor residual
+	local step
+	if ang < math.rad(2.5) then
+		step = ang
+	else
+		step = ang * alpha
+	end
 	local maxStep = math.rad(CONFIG.AimSpeed * 4) * dt
 	if step > maxStep then step = math.max(maxStep, ang * 0.02) end
 
+	if engine == "mouse" then
+		if not S.mouseLocked then
+			local ok, mb = pcall(function() return UserInputService.MouseBehavior end)
+			S.mouseLockedPrev = ok and mb or nil
+			pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter end)
+			S.mouseLocked = true
+		end
+		local probe = F.rotateCamToward(curCF, fromDir, dir, step)
+		if probe then
+			S.camCheck = { frame = S.frameId, pre = fromDir, post = probe.LookVector }
+		end
+		if not F.mouseAimApply(c, curCF, camAim, alpha) then
+			if probe then c.CFrame = probe end
+		end
+		return
+	end
+
+	if engine == "forced" then
+		if c.CameraType ~= Enum.CameraType.Scriptable then
+			S.camSavedType = S.camSavedType or c.CameraType
+			pcall(function() c.CameraType = Enum.CameraType.Scriptable end)
+			local subj0 = c.CameraSubject
+			S.camAnchorSubj = (subj0 and subj0:IsA("BasePart")) and subj0.Position or nil
+			S.camAnchorOff = S.camAnchorSubj and (curCF.Position - S.camAnchorSubj) or Vector3.new(0, 4, 10)
+		end
+		local subj = c.CameraSubject
+		local base = curCF
+		if subj and subj:IsA("BasePart") and S.camAnchorSubj and S.camAnchorOff then
+			S.camAnchorSubj = subj.Position
+			base = CFrame.new(subj.Position + S.camAnchorOff) * curCF.Rotation
+		end
+		local nc = F.rotateCamToward(base, fromDir, dir, step)
+		if nc then
+			c.CFrame = nc
+			S.camCheck = { frame = S.frameId, pre = fromDir, post = nc.LookVector }
+		end
+		return
+	end
+
 	local newCF = F.rotateCamToward(curCF, fromDir, dir, step)
-	if newCF then c.CFrame = newCF end
+	if newCF then
+		c.CFrame = newCF
+		S.camCheck = { frame = S.frameId, pre = fromDir, post = newCF.LookVector }
+	end
 end
 
 function F.step(dt)
@@ -5814,12 +6209,13 @@ if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[Flexzin] v50.0 loaded")
+print("[Flexzin] v50.3 loaded")
 
 ENV.FlexzinUnload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FlexzinStep") end)
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
 	pcall(F.removeSilentHooks)
+	pcall(F.camRestore)
 	pcall(F.unbindImmortal)
 	pcall(F.noclipRestore)
 	pcall(F.stopSpin)
