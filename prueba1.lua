@@ -2546,6 +2546,7 @@ end
 function F.applySpeed(on)
 	local hum = F.getHum()
 	if not hum then return end
+	if S.ghost then return end
 	if on then
 		F.captureBaseline()
 		originalSpeed = hum.WalkSpeed
@@ -2559,6 +2560,7 @@ end
 
 function F.speedStep(dt)
 	if not State.Speed then S.speedCur = nil; return end
+	if S.ghost then return end
 	local hum = F.getHum()
 	if not hum then return end
 	local target = F.speedLimit()
@@ -2829,6 +2831,15 @@ function F.ghostPullNow()
 	end
 end
 
+function F.ghostControls()
+	local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+	local pm = ps and ps:FindFirstChild("PlayerModule")
+	if not pm then return nil end
+	local ok, c = pcall(function() return pm:GetControls() end)
+	if ok and c then return c end
+	return nil
+end
+
 function F.ghostOn()
 	if S.ghost then return end
 	local char = LocalPlayer.Character
@@ -2841,37 +2852,38 @@ function F.ghostOn()
 		return
 	end
 
-	local savedParts = {}
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("BasePart") then
-			savedParts[d] = {
-				anchored = d.Anchored,
-				collide = d.CanCollide,
-				query = d.CanQuery,
-				touch = d.CanTouch,
-			}
-			d.CanQuery = false
-			d.CanTouch = false
-		end
-	end
+	-- el cuerpo NO se ancla: queda fisico y con su idle, solo se frena la marcha
+	local controls = F.ghostControls()
+	if controls then pcall(function() controls:Disable() end) end
+	local savedWalk = hum.WalkSpeed
 	local savedAutoRotate = hum.AutoRotate
 	local savedPlatform = hum.PlatformStand
-	hum.AutoRotate = false
-	hum.PlatformStand = true
-	hrp.Anchored = true
+	pcall(function() hum.WalkSpeed = 0 end)
+	pcall(function() hum.AutoRotate = false end)
+	pcall(function() hum.PlatformStand = false end)
 
 	local savedCamMode = S.camMode
 	local savedMode = CONFIG.Mode
 	local savedEngine = CONFIG.AimEngine
 	pcall(F.setCamMode, "silent", false)
 
-	local camCF = c.CFrame
 	local savedCamType = c.CameraType
-	c.CameraType = Enum.CameraType.Scriptable
+	pcall(function() c.CameraType = Enum.CameraType.Scriptable end)
 
-	local look = camCF.LookVector
-	local yaw = math.deg(ATAN2(-look.X, -look.Z))
-	local pitch = math.deg(math.asin(math.clamp(look.Y, -1, 1)))
+	-- la camara arranca atras del cuerpo para que te veas
+	local look = c.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+	flat = flat.Unit
+	local aimAt = hrp.Position + Vector3.new(0, 1.2, 0)
+	local startPos = aimAt - flat * 9 + Vector3.new(0, 1.4, 0)
+	local startCF = CFrame.lookAt(startPos, aimAt)
+	S.ghostCam = startCF
+	local sl = startCF.LookVector
+	S.ghostYaw = math.deg(ATAN2(-sl.X, -sl.Z))
+	S.ghostPitch = math.deg(math.asin(math.clamp(sl.Y, -1, 1)))
+	S.ghostDragLast = nil
+	pcall(function() c.CFrame = startCF end)
 
 	local hl = Instance.new("Highlight")
 	hl.FillColor = C.ACCENT
@@ -2883,16 +2895,16 @@ function F.ghostOn()
 	hl.Parent = screenGui
 
 	S.ghost = {
-		char = char, hum = hum, hrp = hrp,
-		saved = savedParts,
-		savedAutoRotate = savedAutoRotate, savedPlatform = savedPlatform,
+		char = char, hum = hum, hrp = hrp, controls = controls,
+		savedWalk = savedWalk, savedAutoRotate = savedAutoRotate, savedPlatform = savedPlatform,
 		savedCamType = savedCamType,
 		savedCamMode = savedCamMode, savedMode = savedMode, savedEngine = savedEngine,
 		hl = hl, marker = {}, label = nil, pullT = 0,
 	}
-	S.ghostCam = camCF
-	S.ghostYaw, S.ghostPitch = yaw, pitch
-	S.ghostDragLast = nil
+	if IS_MOBILE then
+		U.flyUpBtn.Visible = true
+		U.flyDownBtn.Visible = true
+	end
 end
 
 function F.ghostOff()
@@ -2914,15 +2926,12 @@ function F.ghostOff()
 				char:PivotTo(CFrame.new(camPos - Vector3.new(0, 3, 0)))
 			end)
 		end
-		for part, s in pairs(g.saved) do
-			if part and part.Parent then
-				pcall(function()
-					part.Anchored = s.anchored
-					part.CanCollide = s.collide
-					part.CanQuery = s.query
-					part.CanTouch = s.touch
-				end)
-			end
+		if g.hum and g.hum.Parent then
+			pcall(function()
+				g.hum.WalkSpeed = (State.Speed and F.speedLimit()) or g.savedWalk or S.baseWalk or 16
+				g.hum.AutoRotate = g.savedAutoRotate
+				g.hum.PlatformStand = g.savedPlatform
+			end)
 		end
 		local hrp = char:FindFirstChild("HumanoidRootPart")
 		if hrp then
@@ -2931,13 +2940,8 @@ function F.ghostOff()
 				hrp.AssemblyAngularVelocity = Vector3.zero
 			end)
 		end
-		if g.hum and g.hum.Parent then
-			pcall(function()
-				g.hum.PlatformStand = g.savedPlatform
-				g.hum.AutoRotate = g.savedAutoRotate
-			end)
-		end
 	end
+	if g.controls then pcall(function() g.controls:Enable() end) end
 
 	local c = F.getCam()
 	if c and g.savedCamType then
@@ -2947,6 +2951,10 @@ function F.ghostOff()
 	CONFIG.Mode = g.savedMode or "Vectored"
 	CONFIG.AimEngine = g.savedEngine or "Auto"
 	pcall(F.refreshModeUI)
+	if IS_MOBILE and U.flyUpBtn and U.flyDownBtn then
+		U.flyUpBtn.Visible = State.Fly
+		U.flyDownBtn.Visible = State.Fly
+	end
 end
 
 function F.ghostCamStep(dt)
@@ -2976,7 +2984,7 @@ function F.ghostCamStep(dt)
 		pos += dir.Unit * speed * dt
 	end
 	S.ghostCam = CFrame.new(pos) * rot
-	c.CFrame = S.ghostCam
+	pcall(function() c.CFrame = S.ghostCam end)
 
 	local hrp = g.hrp
 	if hrp and hrp.Parent then
@@ -2993,6 +3001,29 @@ function F.ghostCamStep(dt)
 		end
 	end
 end
+
+function F.ghostCamApply()
+	local g = S.ghost
+	if not g or not S.ghostCam then return end
+	local c = F.getCam()
+	if not c then return end
+	if c.CameraType ~= Enum.CameraType.Scriptable then
+		pcall(function() c.CameraType = Enum.CameraType.Scriptable end)
+	end
+	local cur = c.CFrame
+	local want = S.ghostCam
+	if (cur.Position - want.Position).Magnitude > 0.02
+	or cur.LookVector:Dot(want.LookVector) < 0.9999 then
+		pcall(function() c.CFrame = want end)
+	end
+end
+
+pcall(function()
+	RunService:UnbindFromRenderStep("FEKAS0GhostCam")
+	RunService:BindToRenderStep("FEKAS0GhostCam", Enum.RenderPriority.Camera.Value + 2, function()
+		if S.ghost then pcall(F.ghostCamApply) end
+	end)
+end)
 
 function F.drawGhostMarker()
 	local g = S.ghost
@@ -5651,7 +5682,7 @@ F.makeToggle(U.pageMisc, 1, "Speed", function() return State.Speed end, function
 end)
 U.speedSlider = F.makeSlider(U.pageMisc, 2, "Speed", function() return CONFIG.WalkSpeed end, function(v)
 	CONFIG.WalkSpeed = v
-	local hum = F.getHum(); if hum and State.Speed then hum.WalkSpeed = v end
+	local hum = F.getHum(); if hum and State.Speed and not S.ghost then hum.WalkSpeed = v end
 end, 16, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
 U.resetBtn = F.makeButton(U.pageMisc, "Reset speed", 3)
 U.resetBtn.MouseButton1Click:Connect(function()
@@ -6342,7 +6373,7 @@ function F.ghostRender()
 	local sw = U.ghostHudSwitch
 	if sw then
 		sw.track.BackgroundColor3 = on and C.ACCENT or C.TOG_OFF
-		sw.knob.Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		sw.knob.Position = on and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
 		sw.knob.BackgroundColor3 = on and C.WHITE or C.KNOB_OFF
 	end
 	if U.ghostHudTitle then U.ghostHudTitle.TextColor3 = on and C.ACCENT_L or C.WHITE end
@@ -6353,10 +6384,10 @@ end
 
 function F.buildGhostHud()
 	if U.ghostHud then return end
-	local W = IS_MOBILE and 106 or 112
+	local W = IS_MOBILE and 94 or 100
 	local card = Instance.new("Frame")
 	card.Name = "GhostHud"
-	card.Size = UDim2.fromOffset(W, 120)
+	card.Size = UDim2.fromOffset(W, 90)
 	card.Position = UDim2.fromOffset(22, 150 + TOPBAR)
 	card.BackgroundColor3 = Color3.fromRGB(5, 5, 7)
 	card.BackgroundTransparency = 0.04
@@ -6373,11 +6404,11 @@ function F.buildGhostHud()
 	F.regStroke(st)
 
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, 0, 0, 20)
-	title.Position = UDim2.fromOffset(0, 9)
+	title.Size = UDim2.new(1, 0, 0, 16)
+	title.Position = UDim2.fromOffset(0, 6)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.TextSize = 14
+	title.TextSize = 13
 	title.TextColor3 = C.WHITE
 	title.TextXAlignment = Enum.TextXAlignment.Center
 	title.Text = "Ghost"
@@ -6386,11 +6417,11 @@ function F.buildGhostHud()
 	U.ghostHudTitle = title
 
 	local dist = Instance.new("TextLabel")
-	dist.Size = UDim2.new(1, 0, 0, 14)
-	dist.Position = UDim2.fromOffset(0, 28)
+	dist.Size = UDim2.new(1, 0, 0, 12)
+	dist.Position = UDim2.fromOffset(0, 22)
 	dist.BackgroundTransparency = 1
 	dist.Font = Enum.Font.GothamBold
-	dist.TextSize = 12
+	dist.TextSize = 11
 	dist.TextColor3 = C.ACCENT_L
 	dist.TextXAlignment = Enum.TextXAlignment.Center
 	dist.Text = "0m"
@@ -6400,8 +6431,8 @@ function F.buildGhostHud()
 
 	local track = Instance.new("TextButton")
 	track.AnchorPoint = Vector2.new(0.5, 0.5)
-	track.Position = UDim2.new(0.5, 0, 0, 54)
-	track.Size = UDim2.fromOffset(44, 24)
+	track.Position = UDim2.new(0.5, 0, 0, 43)
+	track.Size = UDim2.fromOffset(38, 19)
 	track.BackgroundColor3 = C.TOG_OFF
 	track.BorderSizePixel = 0
 	track.Text = ""
@@ -6413,7 +6444,7 @@ function F.buildGhostHud()
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0, 0.5)
 	knob.Position = UDim2.new(0, 2, 0.5, 0)
-	knob.Size = UDim2.fromOffset(20, 20)
+	knob.Size = UDim2.fromOffset(15, 15)
 	knob.BackgroundColor3 = C.KNOB_OFF
 	knob.BorderSizePixel = 0
 	knob.ZIndex = 24
@@ -6426,19 +6457,19 @@ function F.buildGhostHud()
 	end)
 
 	local pull = Instance.new("TextButton")
-	pull.Position = UDim2.new(0, 8, 0, 78)
-	pull.Size = UDim2.new(1, -16, 0, 26)
+	pull.Position = UDim2.new(0, 7, 0, 64)
+	pull.Size = UDim2.new(1, -14, 0, 20)
 	pull.BackgroundColor3 = C.ACCENT
 	pull.BackgroundTransparency = 0.85
 	pull.BorderSizePixel = 0
 	pull.Font = Enum.Font.GothamBold
-	pull.TextSize = 11
+	pull.TextSize = 10
 	pull.TextColor3 = C.ACCENT_L
 	pull.Text = "TRAER"
 	pull.AutoButtonColor = false
 	pull.ZIndex = 23
 	pull.Parent = card
-	F.rounded(pull, 7)
+	F.rounded(pull, 6)
 	F.pressFx(pull)
 	F.regTextL(pull)
 	pull.MouseButton1Click:Connect(function()
@@ -7185,6 +7216,10 @@ end
 
 function F.flyStep(dt)
 	if not (State.Fly and S.flyBV and S.flyBV.Parent and S.flyHRP and S.flyHum) then return end
+	if S.ghost then
+		S.flyBV.Velocity = Vector3.zero
+		return
+	end
 	local move = S.flyHum.MoveDirection
 	local vert = (S.flyUp and 1 or 0) + (S.flyDown and -1 or 0)
 	local speed = tonumber(CONFIG.FlySpeed) or 60
@@ -7743,6 +7778,7 @@ print("[FEKAS0] v1.2.0 loaded")
 
 ENV.FEKAS0Unload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
+	pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
 	pcall(F.removeSilentHooks)
 	pcall(F.camRestore)
