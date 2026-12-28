@@ -637,8 +637,8 @@ function F.fovScale()
 	return math.clamp(y / 720, 0.55, 3)
 end
 
-function F.getFovPx() return CONFIG.FOV * F.fovScale() end
-function F.getMagnetFov() return CONFIG.FOV * (CONFIG.MagnetFovMul or 1) * F.fovScale() end
+function F.getFovPx() return CONFIG.FOV * F.fovScale() * 1.9 end
+function F.getMagnetFov() return CONFIG.FOV * (CONFIG.MagnetFovMul or 1) * F.fovScale() * 1.9 end
 
 function F.calibrateGui()
 	local prevY = SCREEN_SIZE.Y
@@ -3421,13 +3421,13 @@ end)
 
 -- ==================== UI ====================
 L.BTN_H = IS_MOBILE and 54 or 50
-L.SIDEBAR_W = IS_MOBILE and 140 or 176
+L.SIDEBAR_W = IS_MOBILE and 172 or 224
 L.TOPBAR_H = IS_MOBILE and 54 or 50
 L.TITLE_H = IS_MOBILE and 70 or 74
 L.SEC_H = IS_MOBILE and 34 or 36
 L.SLIDER_H = IS_MOBILE and 70 or 66
-L.MENU_W = IS_MOBILE and 520 or 1000
-L.COL_GAP = 26
+L.MENU_W = IS_MOBILE and 620 or 1220
+L.COL_GAP = 30
 L.ROWS = 10
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
@@ -4001,7 +4001,7 @@ versionLbl.BackgroundTransparency = 1
 versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
-versionLbl.TextXAlignment = Enum.TextXAlignment.Left
+versionLbl.TextXAlignment = Enum.TextXAlignment.Center
 versionLbl.Text = "FEKAS0 1.0.0"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
@@ -4084,8 +4084,8 @@ function F.movePill(name)
 	for k, b in pairs(U.tabButtons) do
 		local on = (k == name)
 		local bg = b:FindFirstChild("ItemBg")
-		local icon = b:FindFirstChild("ItemIcon")
-		local lbl = b:FindFirstChild("ItemLabel")
+		local icon = b:FindFirstChild("ItemIcon", true)
+		local lbl = b:FindFirstChild("ItemLabel", true)
 		if bg then
 			if on then bg.BackgroundTransparency = 0
 			else bg.BackgroundTransparency = 1 end
@@ -4114,7 +4114,7 @@ end
 function F.makeTab(name, order, icon, label, single)
 	local btn = Instance.new("TextButton")
 	btn.LayoutOrder = order
-	btn.Size = UDim2.new(1, 0, 0, IS_MOBILE and 40 or 36)
+	btn.Size = UDim2.new(1, 0, 0, IS_MOBILE and 42 or 38)
 	btn.BackgroundTransparency = 1
 	btn.BorderSizePixel = 0
 	btn.Text = ""
@@ -4134,15 +4134,29 @@ function F.makeTab(name, order, icon, label, single)
 	F.rounded(bg, 9)
 	F.regBg(bg, C.SEL, C.SEL_L)
 
+	local holder = Instance.new("Frame")
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.fromOffset(0, 24)
+	holder.AutomaticSize = Enum.AutomaticSize.X
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 9
+	holder.Parent = btn
+	local hLay = Instance.new("UIListLayout")
+	hLay.FillDirection = Enum.FillDirection.Horizontal
+	hLay.VerticalAlignment = Enum.VerticalAlignment.Center
+	hLay.Padding = UDim.new(0, 8)
+	hLay.SortOrder = Enum.SortOrder.LayoutOrder
+	hLay.Parent = holder
+
 	local iconBox = Instance.new("Frame")
 	iconBox.Name = "ItemIcon"
-	iconBox.Position = UDim2.fromOffset(8, 0.5)
-	iconBox.AnchorPoint = Vector2.new(0, 0.5)
+	iconBox.LayoutOrder = 1
 	iconBox.Size = UDim2.fromOffset(24, 24)
 	iconBox.BackgroundColor3 = C.SEL
 	iconBox.BorderSizePixel = 0
 	iconBox.ZIndex = 9
-	iconBox.Parent = btn
+	iconBox.Parent = holder
 	F.rounded(iconBox, 7)
 
 	local iconLbl = Instance.new("TextLabel")
@@ -4157,17 +4171,17 @@ function F.makeTab(name, order, icon, label, single)
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "ItemLabel"
-	lbl.Position = UDim2.fromOffset(42, 0)
-	lbl.Size = UDim2.new(1, -48, 1, 0)
+	lbl.LayoutOrder = 2
+	lbl.AutomaticSize = Enum.AutomaticSize.X
+	lbl.Size = UDim2.fromOffset(0, 38)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamMedium
 	lbl.TextSize = IS_MOBILE and 13 or 12
 	lbl.TextColor3 = C.SUB
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.Text = label
 	lbl.ZIndex = 9
-	lbl.Parent = btn
+	lbl.Parent = holder
 	F.regSub(lbl)
 
 	local holder = Instance.new("Frame")
@@ -4562,7 +4576,7 @@ do
 	fLbl.Font = Enum.Font.GothamMedium
 	fLbl.TextSize = 10
 	fLbl.TextColor3 = C.SUB
-	fLbl.TextXAlignment = Enum.TextXAlignment.Left
+	fLbl.TextXAlignment = Enum.TextXAlignment.Center
 	fLbl.Text = "Features"
 	fLbl.ZIndex = 9
 	fLbl.Parent = U.tabBar
@@ -4574,7 +4588,7 @@ do
 	aLbl.Font = Enum.Font.GothamMedium
 	aLbl.TextSize = 10
 	aLbl.TextColor3 = C.SUB
-	aLbl.TextXAlignment = Enum.TextXAlignment.Left
+	aLbl.TextXAlignment = Enum.TextXAlignment.Center
 	aLbl.Text = "App"
 	aLbl.ZIndex = 9
 	aLbl.Parent = U.tabBar
@@ -4903,7 +4917,7 @@ function F.teleportTo(player)
 end
 
 U.tpPanel = Instance.new("Frame")
-U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 280)
+U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 300)
 U.tpPanel.Position = UDim2.fromOffset(14, 14 + TOPBAR)
 U.tpPanel.Visible = false
 U.tpPanel.ZIndex = 30
@@ -5349,7 +5363,7 @@ function F.setAccent(i)
 	for _, o in ipairs(U.accentDarkFill) do if o.Parent then pcall(function() o.BackgroundColor3 = C.ACCENT_D end) end end
 	pcall(function() U.tpScroll.ScrollBarImageColor3 = C.ACCENT end)
 	for k, b in pairs(U.tabButtons) do
-		local icon = b:FindFirstChild("ItemIcon")
+		local icon = b:FindFirstChild("ItemIcon", true)
 		if icon and k == U.currentTab then icon.BackgroundColor3 = C.ACCENT end
 	end
 end
@@ -5708,7 +5722,7 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local margin = IS_MOBILE and 12 or 44
+	local margin = IS_MOBILE and 10 or 40
 	local fit = math.min((vp.X - margin) / L.MENU_W, (vp.Y - margin - TOPBAR) / L.menuH)
 	local scale = math.clamp(fit, 0.30, 1.05)
 	if IS_MOBILE then scale = math.min(scale, 0.98) end
@@ -5883,6 +5897,7 @@ F.bind(UserInputService.InputBegan, function(input, gameProcessed)
 end)
 
 F.setTab("ESP")
+setThemeUI(false)
 State.MenuOpen = false
 F.setMenuOpen(true)
 
@@ -5897,6 +5912,7 @@ task.defer(function()
 	pcall(F.scanToolsFire)
 	pcall(F.recomputeDisc)
 	pcall(F.buildCrosshair)
+	pcall(setThemeUI, false)
 end)
 
 task.delay(3, function() pcall(F.stealthScrub) end)
