@@ -3420,14 +3420,14 @@ F.bind(RunService.Heartbeat, function()
 end)
 
 -- ==================== UI ====================
-L.BTN_H = IS_MOBILE and 48 or 44
-L.SIDEBAR_W = IS_MOBILE and 124 or 152
-L.TOPBAR_H = IS_MOBILE and 50 or 46
-L.TITLE_H = IS_MOBILE and 62 or 64
+L.BTN_H = IS_MOBILE and 54 or 50
+L.SIDEBAR_W = IS_MOBILE and 140 or 176
+L.TOPBAR_H = IS_MOBILE and 54 or 50
+L.TITLE_H = IS_MOBILE and 70 or 74
 L.SEC_H = IS_MOBILE and 34 or 36
-L.SLIDER_H = IS_MOBILE and 62 or 60
-L.MENU_W = IS_MOBILE and 410 or 720
-L.COL_GAP = 20
+L.SLIDER_H = IS_MOBILE and 70 or 66
+L.MENU_W = IS_MOBILE and 520 or 1000
+L.COL_GAP = 26
 L.ROWS = 10
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
@@ -4020,13 +4020,13 @@ U.contentScale.Scale = 1
 U.contentScale.Parent = U.content
 
 U.pageTitle = Instance.new("TextLabel")
-U.pageTitle.Position = UDim2.fromOffset(24, IS_MOBILE and 14 or 12)
-U.pageTitle.Size = UDim2.new(1, -230, 0, 36)
+U.pageTitle.Position = UDim2.fromOffset(0, IS_MOBILE and 14 or 12)
+U.pageTitle.Size = UDim2.new(1, 0, 0, 36)
 U.pageTitle.BackgroundTransparency = 1
 U.pageTitle.Font = Enum.Font.GothamBold
 U.pageTitle.TextSize = IS_MOBILE and 23 or 22
 U.pageTitle.TextColor3 = C.TEXT
-U.pageTitle.TextXAlignment = Enum.TextXAlignment.Left
+U.pageTitle.TextXAlignment = Enum.TextXAlignment.Center
 U.pageTitle.Text = "ESP"
 U.pageTitle.ZIndex = 9
 U.pageTitle.Parent = U.content
@@ -4034,7 +4034,7 @@ F.regTxt(U.pageTitle, C.TEXT, C.TEXT_L)
 
 U.optCount = Instance.new("TextLabel")
 U.optCount.AnchorPoint = Vector2.new(1, 0)
-U.optCount.Position = UDim2.new(1, -24, 0, IS_MOBILE and 24 or 22)
+U.optCount.Position = UDim2.new(1, -24, 0, IS_MOBILE and 46 or 48)
 U.optCount.Size = UDim2.fromOffset(110, 16)
 U.optCount.BackgroundTransparency = 1
 U.optCount.Font = Enum.Font.GothamMedium
@@ -4229,13 +4229,13 @@ function F.makeSection(page, order, text, col)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Position = UDim2.fromOffset(24, 10)
-	l.Size = UDim2.new(1, -40, 1, -10)
+	l.Position = UDim2.fromOffset(0, 10)
+	l.Size = UDim2.new(1, 0, 1, -10)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = 11
 	l.TextColor3 = C.SUB
-	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextXAlignment = Enum.TextXAlignment.Center
 	l.Text = text
 	l.ZIndex = 9
 	l.Parent = row
@@ -4255,20 +4255,20 @@ function F.makeButton(page, text, order, indent)
 	b.TextSize = IS_MOBILE and 14 or 13
 	b.TextColor3 = C.TEXT
 	b.Text = ""
-	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.TextXAlignment = Enum.TextXAlignment.Center
 	b.AutoButtonColor = false
 	b.ZIndex = 8
 	b.Parent = parent
 	F.pressFx(b)
 
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -86, 1, 0)
-	l.Position = UDim2.fromOffset(24 + (indent or 0), 0)
+	l.Size = UDim2.new(1, -96, 1, 0)
+	l.Position = UDim2.fromOffset(16 + (indent or 0), 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 14 or 13
 	l.TextColor3 = C.TEXT
-	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextXAlignment = Enum.TextXAlignment.Center
 	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Text = text
 	l.ZIndex = 9
@@ -4305,13 +4305,13 @@ function F.makeLabelRow(page, order, text)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -46, 1, 0)
-	l.Position = UDim2.fromOffset(24, 0)
+	l.Size = UDim2.new(1, -32, 1, 0)
+	l.Position = UDim2.fromOffset(16, 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 13 or 12
 	l.TextColor3 = C.SUB
-	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextXAlignment = Enum.TextXAlignment.Center
 	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Text = text
 	l.ZIndex = 9
@@ -4383,13 +4383,13 @@ function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
 	row.ZIndex = 8
 	row.Parent = parent
 	local label = Instance.new("TextLabel")
-	label.Position = UDim2.fromOffset(24, IS_MOBILE and 10 or 8)
-	label.Size = UDim2.new(1, -130, 0, 16)
+	label.Position = UDim2.fromOffset(16, IS_MOBILE and 10 or 8)
+	label.Size = UDim2.new(1, -140, 0, 16)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamMedium
 	label.TextSize = IS_MOBILE and 13 or 12
 	label.TextColor3 = C.TEXT
-	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextXAlignment = Enum.TextXAlignment.Center
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Text = text
 	label.ZIndex = 9
@@ -5327,8 +5327,8 @@ U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 8)
 U.loadBtn.MouseButton1Click:Connect(function() F.loadConfig(false) end)
 U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 9)
 U.recenterBtn.MouseButton1Click:Connect(function()
-	S.menuBase = Vector2.new(14, 14 + TOPBAR)
-	F.applyMenuTransform()
+	T.lastVp = nil
+	pcall(F.applyLayout)
 	F.notify("Menu centered")
 end)
 F.makeLabelRow(U.pageConfig, 10, "Stealth: " .. (CONFIG.Stealth and "ON" or "OFF"))
@@ -5708,18 +5708,25 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local baseW = IS_MOBILE and math.min(vp.X * 0.96, 430) or math.min(vp.X * 0.64, 780)
-	local scale = math.clamp(baseW / L.MENU_W, 0.55, 1.15)
+	local margin = IS_MOBILE and 12 or 44
+	local fit = math.min((vp.X - margin) / L.MENU_W, (vp.Y - margin - TOPBAR) / L.menuH)
+	local scale = math.clamp(fit, 0.30, 1.05)
+	if IS_MOBILE then scale = math.min(scale, 0.98) end
 	U.uiScale.Scale = scale
 	U.tpScale.Scale = scale
-	local avail = (vp.Y * (IS_MOBILE and 0.58 or 0.88)) / scale
+	local avail = (vp.Y * (IS_MOBILE and 0.74 or 0.90)) / scale
 	local rows = math.floor((avail - (L.TOPBAR_H + L.TITLE_H)) / L.BTN_H)
-	rows = math.clamp(rows, 3, 10)
+	rows = math.clamp(rows, 4, 10)
 	if rows ~= L.ROWS then
 		L.ROWS = rows
 		L.contentH = L.ROWS * L.BTN_H
 		L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
 	end
+	local w, h = L.MENU_W * scale, L.menuH * scale
+	S.menuBase = Vector2.new(
+		math.floor((vp.X - w) * 0.5),
+		math.floor((vp.Y - h) * 0.5 + TOPBAR * 0.5)
+	)
 	pcall(F.applyMenuTransform)
 end
 
@@ -5807,8 +5814,8 @@ U.closeBtn.MouseButton1Click:Connect(function() F.setMenuOpen(false) end)
 redDot.MouseButton1Click:Connect(function() F.setMenuOpen(false) end)
 yellowDot.MouseButton1Click:Connect(function() F.setStreamMode(not CONFIG.StreamMode) end)
 greenDot.MouseButton1Click:Connect(function()
-	S.menuBase = Vector2.new(14, 14 + TOPBAR)
-	F.applyMenuTransform()
+	T.lastVp = nil
+	pcall(F.applyLayout)
 	F.notify("Menu centered")
 end)
 
@@ -5903,8 +5910,8 @@ task.delay(1.5, function()
 		end
 		local ap = U.main.AbsolutePosition
 		if ap.X < -10 or ap.Y < -10 or ap.X > SCREEN_SIZE.X - 40 or ap.Y > SCREEN_SIZE.Y - 40 then
-			S.menuBase = Vector2.new(14, 14)
-			F.applyMenuTransform()
+			T.lastVp = nil
+			F.applyLayout()
 		end
 		U.main.Visible = true
 	end)
