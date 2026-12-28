@@ -292,11 +292,22 @@ local CONFIG = {
 	NoclipRadius = 22,
 	TpSafe = true,
 	ImmortalMode = "Safe",
+
+	GhostSpeed = 60,
+	GhostPull = 45,
+	GhostRange = 70,
+	GhostReturn = true,
+	GhostMarker = true,
+	GhostMarkerSkel = true,
+
+	HighFpsCap = 240,
+	HighFpsRadius = 120,
 }
 
 local State = {
 	Aimbot = false,
 	AimbotBots = false,
+	EspMaster = false,
 	EspBox = false, EspName = false, EspHealth = false, EspLine = false,
 	EspHighlight = false, EspSkeleton = false, EspBots = false, EspCount = false,
 	EspRoles = false, RoleNotify = false,
@@ -305,6 +316,7 @@ local State = {
 	Speed = false, Fly = false, FastFire = false, NoReload = false,
 	NoClip = false, Spin = false, Immortal = false, ShowFps = false, Notifs = false,
 	Hitbox = false, Optimizer = false, NightSky = false, FpsUnlock = false,
+	HighFps = false,
 	MenuOpen = true, TpOpen = false,
 	Crosshair = false,
 	CrosshairFollow = true,
@@ -438,6 +450,9 @@ S.bypassT, S.jitT, S.jit = 0, 0, 0
 S.hookIdle, S.voidT = 0, 0
 
 S.ghost = nil
+S.ghostCam = nil
+S.ghostYaw, S.ghostPitch = 0, 0
+S.ghostDragLast = nil
 
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
@@ -2008,6 +2023,9 @@ function F.findTarget()
 	local ignoreWalls = CONFIG.AimIgnoreWalls
 	local bias = CONFIG.AutoFire and 6 or (CONFIG.StickyBias or 1.35)
 
+	local ghostPos = (S.ghost and S.ghost.hrp and S.ghost.hrp.Parent) and S.ghost.hrp.Position or nil
+	local ghostRange = tonumber(CONFIG.GhostRange) or 70
+
 	local stickyPart, stickyScore, stickyValid = nil, math.huge, false
 	if CONFIG.Sticky and S.stickyChar and S.stickyChar.Parent and now < S.stickyUntil then
 		local hum = S.stickyChar:FindFirstChildOfClass("Humanoid")
@@ -2017,7 +2035,8 @@ function F.findTarget()
 				local sp = F.worldToScreen(p.Position)
 				if sp then
 					stickyScore = (sp - center).Magnitude
-					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.12)) then
+					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.12))
+					and (not ghostPos or (p.Position - ghostPos).Magnitude <= ghostRange) then
 						stickyPart, stickyValid = p, true
 					end
 				end
@@ -2030,6 +2049,7 @@ function F.findTarget()
 	local function consider(char)
 		local part = F.aimPart(char)
 		if not part then return end
+		if ghostPos and (part.Position - ghostPos).Magnitude > ghostRange then return end
 		local wd = (part.Position - camPos).Magnitude
 		if wd > CONFIG.MaxDistance then return end
 		local sp = F.worldToScreen(part.Position)
@@ -2430,6 +2450,12 @@ function F.updateESP()
 	local c = F.getCam()
 	if not c then return end
 	espFolder.Visible = not CONFIG.StreamMode
+	if not State.EspMaster then
+		for _, d in pairs(espCache) do F.hideESP(d) end
+		S.dbgEsp = 0
+		U.enemyLabel.Visible = false
+		return
+	end
 	local drawn = 0
 	local seen = {}
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -2786,71 +2812,247 @@ function F.noclipStep(dt)
 end
 
 -- GHOST
+function F.ghostPullNow()
+	local g = S.ghost
+	if not g or not S.ghostCam then return end
+	local char = g.char
+	if not char or not char.Parent then return end
+	pcall(function()
+		char:PivotTo(CFrame.new(S.ghostCam.Position - Vector3.new(0, 3, 0)))
+	end)
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		pcall(function()
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+end
+
 function F.ghostOn()
 	if S.ghost then return end
 	local char = LocalPlayer.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not char or not hrp then
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local c = F.getCam()
+	if not char or not hrp or not hum or not c then
 		State.Ghost = false
 		pcall(F.ghostRender)
 		return
 	end
-	local clone = char:Clone()
-	clone.Name = "FEKAS0Ghost"
-	for _, d in ipairs(clone:GetDescendants()) do
+
+	local savedParts = {}
+	for _, d in ipairs(char:GetDescendants()) do
 		if d:IsA("BasePart") then
-			d.Anchored = true
-			d.CanCollide = false
-			pcall(function() d.CanQuery = false end)
-			pcall(function() d.CanTouch = false end)
-		elseif d:IsA("Humanoid") then
-			pcall(function() d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
+			savedParts[d] = {
+				anchored = d.Anchored,
+				collide = d.CanCollide,
+				query = d.CanQuery,
+				touch = d.CanTouch,
+			}
+			d.CanQuery = false
+			d.CanTouch = false
 		end
 	end
-	clone.Parent = Workspace
+	local savedAutoRotate = hum.AutoRotate
+	local savedPlatform = hum.PlatformStand
+	hum.AutoRotate = false
+	hum.PlatformStand = true
+	hrp.Anchored = true
+
+	local savedCamMode = S.camMode
+	local savedMode = CONFIG.Mode
+	local savedEngine = CONFIG.AimEngine
+	pcall(F.setCamMode, "silent", false)
+
+	local camCF = c.CFrame
+	local savedCamType = c.CameraType
+	c.CameraType = Enum.CameraType.Scriptable
+
+	local look = camCF.LookVector
+	local yaw = math.deg(ATAN2(-look.X, -look.Z))
+	local pitch = math.deg(math.asin(math.clamp(look.Y, -1, 1)))
+
 	local hl = Instance.new("Highlight")
 	hl.FillColor = C.ACCENT
 	hl.OutlineColor = C.ACCENT_L
-	hl.FillTransparency = 0.3
+	hl.FillTransparency = 0.5
 	hl.OutlineTransparency = 0
 	pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
-	hl.Parent = clone
+	hl.Adornee = char
+	hl.Parent = screenGui
 
-	local saved = {}
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("BasePart") then
-			saved[d] = { tr = d.Transparency, cc = d.CanCollide }
-			d.Transparency = 1
-			d.CanCollide = false
-		end
-	end
-	S.ghost = { char = char, clone = clone, hl = hl, saved = saved, cf = hrp.CFrame }
+	S.ghost = {
+		char = char, hum = hum, hrp = hrp,
+		saved = savedParts,
+		savedAutoRotate = savedAutoRotate, savedPlatform = savedPlatform,
+		savedCamType = savedCamType,
+		savedCamMode = savedCamMode, savedMode = savedMode, savedEngine = savedEngine,
+		hl = hl, marker = {}, label = nil, pullT = 0,
+	}
+	S.ghostCam = camCF
+	S.ghostYaw, S.ghostPitch = yaw, pitch
+	S.ghostDragLast = nil
 end
 
 function F.ghostOff()
 	local g = S.ghost
-	S.ghost = nil
 	if not g then return end
+	local camPos = S.ghostCam and S.ghostCam.Position
+	S.ghost = nil
+	S.ghostCam = nil
+	S.ghostDragLast = nil
+
 	if g.hl then pcall(function() g.hl:Destroy() end) end
-	if g.clone then pcall(function() g.clone:Destroy() end) end
-	if g.char and g.char.Parent then
+	if g.label then pcall(function() g.label:Destroy() end) end
+	for _, f in ipairs(g.marker) do pcall(function() f:Destroy() end) end
+
+	local char = g.char
+	if char and char.Parent then
+		if CONFIG.GhostReturn and camPos then
+			pcall(function()
+				char:PivotTo(CFrame.new(camPos - Vector3.new(0, 3, 0)))
+			end)
+		end
 		for part, s in pairs(g.saved) do
 			if part and part.Parent then
-				pcall(function() part.Transparency = s.tr end)
-				pcall(function() part.CanCollide = s.cc end)
+				pcall(function()
+					part.Anchored = s.anchored
+					part.CanCollide = s.collide
+					part.CanQuery = s.query
+					part.CanTouch = s.touch
+				end)
 			end
 		end
-		local hrp = g.char:FindFirstChild("HumanoidRootPart")
+		local hrp = char:FindFirstChild("HumanoidRootPart")
 		if hrp then
-			hrp.CFrame = g.cf
 			pcall(function()
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				hrp.AssemblyAngularVelocity = Vector3.zero
 			end)
 		end
-		local hum = g.char:FindFirstChildOfClass("Humanoid")
-		if hum then hum.PlatformStand = false end
+		if g.hum and g.hum.Parent then
+			pcall(function()
+				g.hum.PlatformStand = g.savedPlatform
+				g.hum.AutoRotate = g.savedAutoRotate
+			end)
+		end
 	end
+
+	local c = F.getCam()
+	if c and g.savedCamType then
+		pcall(function() c.CameraType = g.savedCamType end)
+	end
+	S.camMode = g.savedCamMode or "cframe"
+	CONFIG.Mode = g.savedMode or "Vectored"
+	CONFIG.AimEngine = g.savedEngine or "Auto"
+	pcall(F.refreshModeUI)
+end
+
+function F.ghostCamStep(dt)
+	local g = S.ghost
+	if not g or not S.ghostCam then return end
+	local c = F.getCam()
+	if not c then return end
+
+	local rot = CFrame.fromEulerAnglesYXZ(math.rad(S.ghostPitch), math.rad(S.ghostYaw), 0)
+	local pos = S.ghostCam.Position
+	local dir = Vector3.zero
+	local fwd, right = rot.LookVector, rot.RightVector
+
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += fwd end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= fwd end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += right end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= right end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.yAxis end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.yAxis end
+	if IS_MOBILE then
+		if S.flyUp then dir += fwd end
+		if S.flyDown then dir -= fwd end
+	end
+
+	local speed = tonumber(CONFIG.GhostSpeed) or 60
+	if dir.Magnitude > 0.001 then
+		pos += dir.Unit * speed * dt
+	end
+	S.ghostCam = CFrame.new(pos) * rot
+	c.CFrame = S.ghostCam
+
+	local hrp = g.hrp
+	if hrp and hrp.Parent then
+		local dist = (hrp.Position - pos).Magnitude
+		local pull = tonumber(CONFIG.GhostPull) or 45
+		g.pullT += dt
+		if dist > pull and g.pullT > 0.12 then
+			g.pullT = 0
+			F.ghostPullNow()
+		end
+		if U.ghostDist then
+			U.ghostDist.Text = string.format("%dm", math.floor(dist + 0.5))
+			U.ghostDist.TextColor3 = dist > pull and C.RED or C.ACCENT_L
+		end
+	end
+end
+
+function F.drawGhostMarker()
+	local g = S.ghost
+	if not g then return end
+	local d = g.marker
+	local idx = 0
+	local function hide()
+		for _, f in ipairs(d) do f.Visible = false end
+		if g.label then g.label.Visible = false end
+	end
+	local char = g.char
+	local c = F.getCam()
+	if not CONFIG.GhostMarker or not char or not char.Parent or not c then hide(); return end
+
+	local function seg(a, b)
+		idx += 1
+		local f = d[idx]
+		if not f then f = F.newLine(); d[idx] = f end
+		f.BackgroundColor3 = C.ACCENT
+		f.BackgroundTransparency = 0
+		f.Visible = true
+		F.setLine(f, a, b, 1)
+	end
+
+	local box = F.bodyBox(char)
+	if box then
+		local minX, minY, maxX, maxY = box
+		seg(Vector2.new(minX, minY), Vector2.new(maxX, minY))
+		seg(Vector2.new(minX, maxY), Vector2.new(maxX, maxY))
+		seg(Vector2.new(minX, minY), Vector2.new(minX, maxY))
+		seg(Vector2.new(maxX, minY), Vector2.new(maxX, maxY))
+		if not g.label then
+			local l = F.newLabel(90, 14, 0.5, 1, 12)
+			l.Parent = espFolder
+			g.label = l
+		end
+		g.label.Visible = true
+		g.label.Text = "GHOST"
+		g.label.TextColor3 = C.ACCENT_L
+		g.label.TextTransparency = 0
+		g.label.TextStrokeTransparency = 0.4
+		g.label.Position = UDim2.fromOffset(math.floor((minX + maxX) * 0.5 + 0.5), math.floor(minY - 4))
+	end
+
+	if CONFIG.GhostMarkerSkel then
+		local maxLen = math.max(SCREEN_SIZE.X, SCREEN_SIZE.Y) * 0.85
+		for _, b in ipairs(F.getBonesCached(char)) do
+			local p0, p1 = b[1], b[2]
+			if p0.Parent and p1.Parent then
+				local sa = F.worldToScreen(p0.Position)
+				local sb = F.worldToScreen(p1.Position)
+				if sa and sb and (sa - sb).Magnitude < maxLen then
+					seg(sa, sb)
+				end
+			end
+		end
+	end
+
+	for i = idx + 1, #d do d[i].Visible = false end
+	if not box and g.label then g.label.Visible = false end
 end
 
 function F.setGhost(v)
@@ -3185,6 +3387,207 @@ function F.optimizerOff()
 	S.opt.sweeping = false
 	S.charPartsCache = setmetatable({}, { __mode = "k" })
 	if wasOn then F.notify("Optimizer OFF") end
+end
+
+-- HIGH FPS
+S.hf = { on = false, saved = {}, t = 0, sweepT = 0, conn = nil, light = nil, terrain = nil, quality = nil, cap = nil }
+S.HF_HIDE = {
+	ParticleEmitter = true, Trail = true, Beam = true, Smoke = true,
+	Fire = true, Sparkles = true,
+}
+
+function F.hfRadius()
+	return math.clamp(tonumber(CONFIG.HighFpsRadius) or 120, 40, 500)
+end
+
+function F.hfPos(d)
+	if d:IsA("BasePart") then return d.Position end
+	local p = d.Parent
+	if p and p:IsA("BasePart") then return p.Position end
+	return nil
+end
+
+function F.hfMark(d)
+	if not S.hf.on or not d or S.hf.saved[d] then return end
+	if d:IsA("Terrain") then return end
+	local rec = {}
+	if d:IsA("BasePart") then
+		if d.CastShadow then
+			rec.shadow = true
+			pcall(function() d.CastShadow = false end)
+		end
+		if d:IsA("MeshPart") and d.RenderFidelity ~= Enum.RenderFidelity.Performance then
+			rec.rf = d.RenderFidelity
+			pcall(function() d.RenderFidelity = Enum.RenderFidelity.Performance end)
+		end
+	elseif S.HF_HIDE[d.ClassName] then
+		if d.Enabled then
+			rec.en = true
+			pcall(function() d.Enabled = false end)
+		end
+	elseif d:IsA("Decal") or d:IsA("Texture") then
+		if d.Transparency < 1 then
+			rec.trp = d.Transparency
+			pcall(function() d.Transparency = 1 end)
+		end
+	elseif d:IsA("Light") then
+		if d.Enabled then
+			rec.en = true
+			pcall(function() d.Enabled = false end)
+		end
+	else
+		return
+	end
+	S.hf.saved[d] = rec
+end
+
+function F.hfUnmark(d)
+	local rec = S.hf.saved[d]
+	if not rec then return end
+	S.hf.saved[d] = nil
+	if not d.Parent then return end
+	if rec.shadow then pcall(function() d.CastShadow = true end) end
+	if rec.rf then pcall(function() d.RenderFidelity = rec.rf end) end
+	if rec.en then pcall(function() d.Enabled = true end) end
+	if rec.trp then pcall(function() d.Transparency = rec.trp end) end
+end
+
+function F.hfSweep()
+	if not S.hf.on then return end
+	local cam = F.getCam()
+	if not cam then return end
+	local origin = cam.CFrame.Position
+	local rad = F.hfRadius()
+	local ok, list = pcall(function() return Workspace:GetDescendants() end)
+	if not ok or not list then return end
+	local n = 0
+	for _, d in ipairs(list) do
+		if not S.hf.on then return end
+		if not S.hf.saved[d] then
+			local pos = F.hfPos(d)
+			if pos and (pos - origin).Magnitude > rad then pcall(F.hfMark, d) end
+		end
+		n += 1
+		if n >= 400 then n = 0; task.wait() end
+	end
+end
+
+function F.hfStep(dt)
+	if not S.hf.on then return end
+	local cam = F.getCam()
+	if not cam then return end
+	S.hf.t += dt
+	S.hf.sweepT += dt
+	if S.hf.t >= 0.8 then
+		S.hf.t = 0
+		local origin = cam.CFrame.Position
+		local rad = F.hfRadius()
+		local n = 0
+		for d in pairs(S.hf.saved) do
+			if not d.Parent then
+				S.hf.saved[d] = nil
+			else
+				local pos = F.hfPos(d)
+				if pos and (pos - origin).Magnitude <= rad then F.hfUnmark(d) end
+			end
+			n += 1
+			if n >= 250 then break end
+		end
+	end
+	if S.hf.sweepT >= 5 then
+		S.hf.sweepT = 0
+		task.spawn(function() pcall(F.hfSweep) end)
+	end
+end
+
+function F.highFpsOn()
+	if S.hf.on then return end
+	S.hf.on = true
+	S.hf.saved = {}
+	S.hf.t, S.hf.sweepT = 0, 0
+
+	S.hf.cap = F.fpsGet() or 60
+	pcall(F.fpsSet, math.clamp(tonumber(CONFIG.HighFpsCap) or 240, 60, 1000))
+
+	local ugs = getUGS()
+	if ugs and Enum.SavedQualitySetting then
+		local o, cur = pcall(function() return ugs.SavedQualityLevel end)
+		if o then
+			S.hf.quality = cur
+			pcall(function() ugs.SavedQualityLevel = Enum.SavedQualitySetting.QualityLevelMax end)
+		end
+	end
+
+	S.hf.light = {}
+	local function setL(prop, val)
+		local o, cur = pcall(function() return Lighting[prop] end)
+		if o then
+			if S.hf.light[prop] == nil then S.hf.light[prop] = cur end
+			pcall(function() Lighting[prop] = val end)
+		end
+	end
+	setL("ShadowSoftness", 0)
+	setL("EnvironmentDiffuseScale", 0)
+	setL("EnvironmentSpecularScale", 0)
+
+	local t = Workspace:FindFirstChildOfClass("Terrain")
+	if t then
+		S.hf.terrain = { obj = t, deco = t.Decoration, wave = t.WaterWaveSize }
+		pcall(function()
+			t.Decoration = false
+			t.WaterWaveSize = 0
+		end)
+	end
+
+	if not S.hf.conn then
+		S.hf.conn = Workspace.DescendantAdded:Connect(function(d)
+			if not S.hf.on then return end
+			local cam = F.getCam()
+			if not cam then return end
+			local pos = F.hfPos(d)
+			if pos and (pos - cam.CFrame.Position).Magnitude > F.hfRadius() then
+				task.defer(function() if S.hf.on then pcall(F.hfMark, d) end end)
+			end
+		end)
+	end
+
+	task.spawn(function() pcall(F.hfSweep) end)
+	F.notify("High FPS ON")
+end
+
+function F.highFpsOff()
+	if not S.hf.on then return end
+	S.hf.on = false
+	if S.hf.conn then
+		pcall(function() S.hf.conn:Disconnect() end)
+		S.hf.conn = nil
+	end
+	for d in pairs(S.hf.saved) do
+		if d.Parent then F.hfUnmark(d) end
+	end
+	S.hf.saved = {}
+	if S.hf.light then
+		for p, v in pairs(S.hf.light) do pcall(function() Lighting[p] = v end) end
+		S.hf.light = nil
+	end
+	if S.hf.terrain then
+		local t = S.hf.terrain
+		if t.obj and t.obj.Parent then
+			pcall(function()
+				t.obj.Decoration = t.deco
+				t.obj.WaterWaveSize = t.wave
+			end)
+		end
+		S.hf.terrain = nil
+	end
+	if S.hf.quality then
+		local ugs = getUGS()
+		if ugs then pcall(function() ugs.SavedQualityLevel = S.hf.quality end) end
+		S.hf.quality = nil
+	end
+	if S.hf.cap then pcall(F.fpsSet, S.hf.cap) end
+	S.hf.cap = nil
+	F.notify("High FPS OFF")
 end
 
 -- NIGHT SKY
@@ -4210,7 +4613,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.1.0"
+versionLbl.Text = "FEKAS0 1.2.0"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -4952,11 +5355,8 @@ end)
 
 -- ====== ESP ======
 F.makeSection(U.pageEsp, 0, "Draw", "L")
-F.makeToggle(U.pageEsp, 1, "ESP master", function() return State.EspBox or State.EspName end, function(v)
-	State.EspBox = v
-	State.EspName = v
-	if U.espBoxToggle and U.toggleRender[U.espBoxToggle] then U.toggleRender[U.espBoxToggle](false) end
-	if U.espNameToggle and U.toggleRender[U.espNameToggle] then U.toggleRender[U.espNameToggle](false) end
+F.makeToggle(U.pageEsp, 1, "ESP master", function() return State.EspMaster end, function(v)
+	State.EspMaster = v
 	F.updateCount()
 end)
 U.espBoxToggle = F.makeToggle(U.pageEsp, 2, "ESP box", function() return State.EspBox end, function(v) State.EspBox = v end)
@@ -5132,8 +5532,9 @@ function F.teleportTo(player)
 	if hum then pcall(function() hum.Sit = false end) end
 end
 
+local TP_W = IS_MOBILE and 250 or 300
 U.tpPanel = Instance.new("Frame")
-U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 300)
+U.tpPanel.Size = UDim2.fromOffset(TP_W, 240)
 U.tpPanel.Position = UDim2.fromOffset(14, 14 + TOPBAR)
 U.tpPanel.Visible = false
 U.tpPanel.ZIndex = 30
@@ -5228,13 +5629,13 @@ function F.setTPOpen(v)
 	if v then
 		U.tpPanel.Visible = true
 		U.tpScale.Scale = 0.9
-		U.tpPanel.Position = UDim2.fromOffset(-L.MENU_W, 14 + TOPBAR)
+		U.tpPanel.Position = UDim2.fromOffset(-TP_W, 14 + TOPBAR)
 		F.spring(U.tpScale, { Scale = 1 }, 0.5)
 		F.spring(U.tpPanel, { Position = UDim2.fromOffset(14, 14 + TOPBAR) }, 0.5)
 		F.refreshTP()
 	else
 		F.tween(U.tpScale, { Scale = 0.9 }, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		F.tween(U.tpPanel, { Position = UDim2.fromOffset(-L.MENU_W, 14 + TOPBAR) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		F.tween(U.tpPanel, { Position = UDim2.fromOffset(-TP_W, 14 + TOPBAR) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		task.delay(0.22, function() if not State.TpOpen then U.tpPanel.Visible = false end end)
 	end
 end
@@ -5286,9 +5687,32 @@ U.tpBtn.MouseButton1Click:Connect(function() F.setTPOpen(not State.TpOpen) end)
 
 F.makeSection(U.pageMisc, 0, "Ghost", "L")
 U.ghostToggle = F.makeToggle(U.pageMisc, 10, "Ghost", function() return State.Ghost end, function(v) F.setGhost(v) end)
-F.makeToggle(U.pageMisc, 11, "Ghost: ver en pantalla", function() return State.GhostHud end, function(v)
+F.makeToggle(U.pageMisc, 11, "Ghost: HUD en pantalla", function() return State.GhostHud end, function(v)
 	State.GhostHud = v
 	pcall(F.ghostRender)
+end)
+F.makeToggle(U.pageMisc, 12, "Ghost: marcador", function() return CONFIG.GhostMarker end, function(v)
+	CONFIG.GhostMarker = v
+end)
+F.makeToggle(U.pageMisc, 13, "Ghost: esqueleto", function() return CONFIG.GhostMarkerSkel end, function(v)
+	CONFIG.GhostMarkerSkel = v
+end)
+F.makeToggle(U.pageMisc, 14, "Ghost: volver al desactivar", function() return CONFIG.GhostReturn end, function(v)
+	CONFIG.GhostReturn = v
+end)
+U.ghostSpeedSlider = F.makeSlider(U.pageMisc, 15, "Ghost: velocidad", function() return CONFIG.GhostSpeed end, function(v)
+	CONFIG.GhostSpeed = v
+end, 10, 300, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+U.ghostPullSlider = F.makeSlider(U.pageMisc, 16, "Ghost: distancia de arrastre", function() return CONFIG.GhostPull end, function(v)
+	CONFIG.GhostPull = v
+end, 15, 200, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+U.ghostRangeSlider = F.makeSlider(U.pageMisc, 17, "Ghost: rango de disparo", function() return CONFIG.GhostRange end, function(v)
+	CONFIG.GhostRange = v
+end, 20, 250, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+U.ghostPullBtn2 = F.makeButton(U.pageMisc, "Ghost: traer ahora", 18)
+U.ghostPullBtn2.MouseButton1Click:Connect(function()
+	if not S.ghost then F.notify("Ghost apagado", false); return end
+	F.ghostPullNow()
 end)
 
 F.makeSection(U.pageMisc, 0, "Magnet", "R")
@@ -5463,7 +5887,18 @@ end)
 U.crossColorBtn.Visible = State.Crosshair
 
 F.makeSection(U.pageMisc, 38, "Rendimiento", "R")
-U.optLevelBtn = F.makeButton(U.pageMisc, "Optimizer: " .. CONFIG.OptLevel, 39)
+F.makeToggle(U.pageMisc, 39, "High FPS", function() return State.HighFps end, function(v)
+	State.HighFps = v
+	if v then pcall(F.highFpsOn) else pcall(F.highFpsOff) end
+end)
+U.hfCapSlider = F.makeSlider(U.pageMisc, 40, "High FPS: tope", function() return CONFIG.HighFpsCap end, function(v)
+	CONFIG.HighFpsCap = v
+	if S.hf.on then pcall(F.fpsSet, v) end
+end, 60, 1000, 10, function(v) return tostring(math.floor(v + 0.5)) end)
+U.hfRadiusSlider = F.makeSlider(U.pageMisc, 41, "High FPS: radio", function() return CONFIG.HighFpsRadius end, function(v)
+	CONFIG.HighFpsRadius = v
+end, 40, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
+U.optLevelBtn = F.makeButton(U.pageMisc, "Optimizer: " .. CONFIG.OptLevel, 42)
 U.optLevelBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.optLevelBtn)
 U.optLevelBtn.MouseButton1Click:Connect(function()
@@ -5480,14 +5915,14 @@ U.optLevelBtn.MouseButton1Click:Connect(function()
 		F.notify("Level: " .. CONFIG.OptLevel)
 	end
 end)
-U.optSmallBtn = F.makeToggle(U.pageMisc, 40, "Hide small parts", function() return CONFIG.OptHideSmall end, function(v)
+U.optSmallBtn = F.makeToggle(U.pageMisc, 43, "Hide small parts", function() return CONFIG.OptHideSmall end, function(v)
 	CONFIG.OptHideSmall = v
 	if S.opt.on then
 		pcall(F.optimizerOff)
 		pcall(F.optimizerOn)
 	end
 end)
-U.optFogSlider = F.makeSlider(U.pageMisc, 41, "Render distance", function() return CONFIG.OptFogEnd end, function(v)
+U.optFogSlider = F.makeSlider(U.pageMisc, 44, "Render distance", function() return CONFIG.OptFogEnd end, function(v)
 	CONFIG.OptFogEnd = v
 	if S.opt.on then
 		pcall(function() Lighting.FogEnd = v end)
@@ -5497,21 +5932,21 @@ U.optFogSlider = F.makeSlider(U.pageMisc, 41, "Render distance", function() retu
 		end
 	end
 end, 100, 2000, 50, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageMisc, 42, "Optimizer", function() return State.Optimizer end, function(v)
+F.makeToggle(U.pageMisc, 45, "Optimizer", function() return State.Optimizer end, function(v)
 	State.Optimizer = v
 	if v then pcall(F.optimizerOn) else pcall(F.optimizerOff) end
 end)
-F.makeToggle(U.pageMisc, 43, "Night sky", function() return State.NightSky end, function(v)
+F.makeToggle(U.pageMisc, 46, "Night sky", function() return State.NightSky end, function(v)
 	State.NightSky = v
 	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = v end
 	if v then pcall(F.nightOn) else pcall(F.nightOff) end
 end)
-U.nightDarkenBtn = F.makeToggle(U.pageMisc, 44, "Night: darken map", function() return CONFIG.NightDarken end, function(v)
+U.nightDarkenBtn = F.makeToggle(U.pageMisc, 47, "Night: darken map", function() return CONFIG.NightDarken end, function(v)
 	CONFIG.NightDarken = v
 	pcall(F.nightLightApply)
 end)
 U.nightDarkenBtn.Visible = State.NightSky
-F.makeToggle(U.pageMisc, 45, "Unlock FPS (120)", function() return State.FpsUnlock end, function(v)
+F.makeToggle(U.pageMisc, 48, "Unlock FPS (120)", function() return State.FpsUnlock end, function(v)
 	State.FpsUnlock = v
 	if v then pcall(F.fpsUnlockOn) else pcall(F.fpsUnlockOff) end
 end)
@@ -5735,6 +6170,11 @@ function F.applyConfig(data)
 	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
 	CONFIG.NoclipRadius = math.clamp(tonumber(CONFIG.NoclipRadius) or 22, 8, 60)
 	CONFIG.SpeedAccel = math.clamp(tonumber(CONFIG.SpeedAccel) or 120, 20, 2000)
+	CONFIG.GhostSpeed = math.clamp(tonumber(CONFIG.GhostSpeed) or 60, 10, 300)
+	CONFIG.GhostPull = math.clamp(tonumber(CONFIG.GhostPull) or 45, 15, 200)
+	CONFIG.GhostRange = math.clamp(tonumber(CONFIG.GhostRange) or 70, 20, 250)
+	CONFIG.HighFpsCap = math.clamp(tonumber(CONFIG.HighFpsCap) or 240, 60, 1000)
+	CONFIG.HighFpsRadius = math.clamp(tonumber(CONFIG.HighFpsRadius) or 120, 40, 500)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
 
@@ -5790,6 +6230,8 @@ function F.applyConfig(data)
 	if not State.NoClip then F.noclipRestore() end
 	if not State.Hitbox then F.hitboxRestore() end
 	if State.FastFire or State.NoReload then F.scanWeapon() end
+	pcall(F.highFpsOff)
+	if State.HighFps then pcall(F.highFpsOn) end
 	if State.FpsUnlock then pcall(F.fpsUnlockOn) else pcall(F.fpsUnlockOff, true) end
 	pcall(F.optimizerOff)
 	if State.Optimizer then pcall(F.optimizerOn) end
@@ -5900,19 +6342,21 @@ function F.ghostRender()
 	local sw = U.ghostHudSwitch
 	if sw then
 		sw.track.BackgroundColor3 = on and C.ACCENT or C.TOG_OFF
-		sw.knob.Position = on and UDim2.new(1, -23, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		sw.knob.Position = on and UDim2.new(1, -21, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
 		sw.knob.BackgroundColor3 = on and C.WHITE or C.KNOB_OFF
 	end
 	if U.ghostHudTitle then U.ghostHudTitle.TextColor3 = on and C.ACCENT_L or C.WHITE end
+	if U.ghostDist then U.ghostDist.Visible = on end
+	if U.ghostPullBtn then U.ghostPullBtn.Visible = on end
 	if U.ghostToggle and U.toggleRender[U.ghostToggle] then pcall(U.toggleRender[U.ghostToggle], false) end
 end
 
 function F.buildGhostHud()
 	if U.ghostHud then return end
+	local W = IS_MOBILE and 106 or 112
 	local card = Instance.new("Frame")
 	card.Name = "GhostHud"
-	card.AnchorPoint = Vector2.new(0, 0)
-	card.Size = UDim2.fromOffset(IS_MOBILE and 160 or 178, 86)
+	card.Size = UDim2.fromOffset(W, 120)
 	card.Position = UDim2.fromOffset(22, 150 + TOPBAR)
 	card.BackgroundColor3 = Color3.fromRGB(5, 5, 7)
 	card.BackgroundTransparency = 0.04
@@ -5929,11 +6373,11 @@ function F.buildGhostHud()
 	F.regStroke(st)
 
 	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, 0, 0, 22)
-	title.Position = UDim2.fromOffset(0, 13)
+	title.Size = UDim2.new(1, 0, 0, 20)
+	title.Position = UDim2.fromOffset(0, 9)
 	title.BackgroundTransparency = 1
 	title.Font = Enum.Font.GothamBold
-	title.TextSize = 15
+	title.TextSize = 14
 	title.TextColor3 = C.WHITE
 	title.TextXAlignment = Enum.TextXAlignment.Center
 	title.Text = "Ghost"
@@ -5941,10 +6385,23 @@ function F.buildGhostHud()
 	title.Parent = card
 	U.ghostHudTitle = title
 
+	local dist = Instance.new("TextLabel")
+	dist.Size = UDim2.new(1, 0, 0, 14)
+	dist.Position = UDim2.fromOffset(0, 28)
+	dist.BackgroundTransparency = 1
+	dist.Font = Enum.Font.GothamBold
+	dist.TextSize = 12
+	dist.TextColor3 = C.ACCENT_L
+	dist.TextXAlignment = Enum.TextXAlignment.Center
+	dist.Text = "0m"
+	dist.ZIndex = 23
+	dist.Parent = card
+	U.ghostDist = dist
+
 	local track = Instance.new("TextButton")
 	track.AnchorPoint = Vector2.new(0.5, 0.5)
-	track.Position = UDim2.new(0.5, 0, 0, 58)
-	track.Size = UDim2.fromOffset(48, 26)
+	track.Position = UDim2.new(0.5, 0, 0, 54)
+	track.Size = UDim2.fromOffset(44, 24)
 	track.BackgroundColor3 = C.TOG_OFF
 	track.BorderSizePixel = 0
 	track.Text = ""
@@ -5956,7 +6413,7 @@ function F.buildGhostHud()
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0, 0.5)
 	knob.Position = UDim2.new(0, 2, 0.5, 0)
-	knob.Size = UDim2.fromOffset(21, 21)
+	knob.Size = UDim2.fromOffset(20, 20)
 	knob.BackgroundColor3 = C.KNOB_OFF
 	knob.BorderSizePixel = 0
 	knob.ZIndex = 24
@@ -5968,8 +6425,29 @@ function F.buildGhostHud()
 		F.notify("Ghost " .. (State.Ghost and "ON" or "OFF"), State.Ghost)
 	end)
 
+	local pull = Instance.new("TextButton")
+	pull.Position = UDim2.new(0, 8, 0, 78)
+	pull.Size = UDim2.new(1, -16, 0, 26)
+	pull.BackgroundColor3 = C.ACCENT
+	pull.BackgroundTransparency = 0.85
+	pull.BorderSizePixel = 0
+	pull.Font = Enum.Font.GothamBold
+	pull.TextSize = 11
+	pull.TextColor3 = C.ACCENT_L
+	pull.Text = "TRAER"
+	pull.AutoButtonColor = false
+	pull.ZIndex = 23
+	pull.Parent = card
+	F.rounded(pull, 7)
+	F.pressFx(pull)
+	F.regTextL(pull)
+	pull.MouseButton1Click:Connect(function()
+		F.ghostPullNow()
+	end)
+
 	U.ghostHud = card
 	U.ghostHudSwitch = { track = track, knob = knob }
+	U.ghostPullBtn = pull
 
 	local dragging, start, origin = false, nil, nil
 	card.InputBegan:Connect(function(i)
@@ -6324,6 +6802,28 @@ task.delay(1.5, function()
 		end
 		U.main.Visible = true
 	end)
+end)
+
+-- INPUT DE ROTACION DEL GHOST
+F.bind(UserInputService.InputChanged, function(i)
+	if not S.ghost then return end
+	if i.UserInputType == Enum.UserInputType.MouseMovement then
+		if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+			S.ghostYaw -= i.Delta.X * 0.25
+			S.ghostPitch = math.clamp(S.ghostPitch - i.Delta.Y * 0.25, -89, 89)
+		end
+	elseif i.UserInputType == Enum.UserInputType.Touch then
+		if S.ghostDragLast then
+			local d = i.Position - S.ghostDragLast
+			S.ghostYaw -= d.X * 0.3
+			S.ghostPitch = math.clamp(S.ghostPitch - d.Y * 0.3, -89, 89)
+		end
+		S.ghostDragLast = i.Position
+	end
+end)
+
+F.bind(UserInputService.InputEnded, function(i)
+	if i.UserInputType == Enum.UserInputType.Touch then S.ghostDragLast = nil end
 end)
 
 -- HOOKS
@@ -6913,6 +7413,7 @@ function F.stepRaw(dt)
 	pcall(F.camCheckStep, c)
 	pcall(F.animStep, dt)
 	pcall(F.shiftLockStep, dt)
+	if S.ghost then pcall(F.ghostCamStep, dt) end
 
 	T.fpsFrames += 1
 	T.fpsAccum += dt
@@ -6942,6 +7443,8 @@ function F.stepRaw(dt)
 	if T.teamDiscTimer > 2.0 then T.teamDiscTimer = 0; pcall(F.recomputeDisc) end
 	T.toolScan += dt
 	if T.toolScan > 1.2 then T.toolScan = 0; pcall(F.scanToolsFire) end
+
+	if State.HighFps then pcall(F.hfStep, dt) end
 
 	if State.Optimizer then
 		T.optScan += dt
@@ -6984,6 +7487,7 @@ function F.stepRaw(dt)
 		local o1, e1 = pcall(F.updateESP)
 		if not o1 then F.noteErr(e1) end
 	end
+	if S.ghost then pcall(F.drawGhostMarker) end
 
 	if State.Fly then
 		if S.flyBV and S.flyBV.Parent and S.flyHRP and S.flyHum then
@@ -7094,6 +7598,7 @@ function F.stepRaw(dt)
 		if State.FastFire then tags[#tags + 1] = "FASTFIRE" end
 		if State.NoReload then tags[#tags + 1] = "NORELOAD" end
 		if State.Immortal then tags[#tags + 1] = "IMMORTAL" end
+		if State.HighFps then tags[#tags + 1] = "HFPS" end
 		if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
 		if State.NightSky then tags[#tags + 1] = "NIGHT" end
 		if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
@@ -7234,7 +7739,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.1.0 loaded")
+print("[FEKAS0] v1.2.0 loaded")
 
 ENV.FEKAS0Unload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
@@ -7250,6 +7755,7 @@ ENV.FEKAS0Unload = function()
 	pcall(F.restoreWeapon, "reload")
 	pcall(F.restoreWeapon, "reloadbool")
 	pcall(F.restoreWeapon, "ammo")
+	pcall(F.highFpsOff)
 	pcall(F.optimizerOff)
 	pcall(F.nightOff)
 	pcall(F.fpsUnlockOff, true)
