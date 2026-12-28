@@ -402,7 +402,7 @@ S.hbT = 0
 S.fireUntil = 0
 S.touchHeld = 0
 S.touchKeys = {}
-S.toolFireBound = {}
+S.toolFireBound = setmetatable({}, { __mode = "k" })
 
 S.aimActive = false
 S.aimPos = nil
@@ -462,6 +462,17 @@ S.ghost = nil
 S.ghostCam = nil
 S.ghostYaw, S.ghostPitch = 0, 0
 S.ghostDragLast = nil
+
+S.hookKeys = {}
+S.cands = {}
+S.candSort = {}
+S.candSortN = 0
+S.espAcc = 0
+S.hlUsed = 0
+S.statusT = 0
+S.wpnT = 0
+S.reloadT = 0
+S.vpConn = nil
 
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
@@ -600,17 +611,18 @@ function F.stealthScrub()
 	local hard = CONFIG.BypassLevel == "Hard"
 	pcall(function() screenGui.Name = F.randomGuiName() end)
 	pcall(function() screenGui.Archivable = not hard end)
+	local all = screenGui:GetDescendants()
 	if hard then
 		pcall(function()
 			for n in pairs(screenGui:GetAttributes()) do screenGui:SetAttribute(n, nil) end
-			for _, d in ipairs(root:GetDescendants()) do
-				pcall(function()
-					for k in pairs(d:GetAttributes()) do d:SetAttribute(k, nil) end
-				end)
-			end
 		end)
+		for _, d in ipairs(all) do
+			pcall(function()
+				for k in pairs(d:GetAttributes()) do d:SetAttribute(k, nil) end
+			end)
+		end
 	end
-	for _, o in ipairs(root:GetDescendants()) do
+	for _, o in ipairs(all) do
 		pcall(function()
 			if S.KEEP_NAMES[o.Name] then return end
 			if o:IsA("Frame") or o:IsA("ScrollingFrame") then
@@ -645,9 +657,8 @@ function F.hookVerify()
 	end
 	if S.directHooksOK and S.raycastHook and Workspace.Raycast == S.raycastHook then intact = true end
 	if intact then return end
-	S.namecallHooked = false
-	S.oldNamecall = nil
-	S.directHooksOK = false
+	-- limpiar antes de reinstalar: evita apilar capas de hooks
+	pcall(F.removeSilentHooks)
 	pcall(F.installSilentHooks)
 end
 
@@ -1426,7 +1437,7 @@ function F.hitboxStep(dt)
 		return
 	end
 	S.hbT = (S.hbT or 0) + (dt or 1 / 60)
-	if S.hbT < 0.2 then return end
+	if S.hbT < 0.25 then return end
 	S.hbT = 0
 	for part in pairs(hbSaved) do
 		if not part.Parent then hbSaved[part] = nil end
@@ -1539,7 +1550,7 @@ end
 
 function F.roleTag(role)
 	if role == "Murderer" then return "[MURDER]" end
-	if role == "Sherif" then return "[SHERIF]" end
+	if role == "Sheriff" then return "[SHERIF]" end
 	return nil
 end
 
@@ -1640,7 +1651,10 @@ function F.scanBots()
 			if depth < 2 and o:IsA("Folder") then scanFolder(o, depth + 1) end
 		end
 	end
+	local n = 0
 	for _, obj in ipairs(Workspace:GetChildren()) do
+		n += 1
+		if n > 2500 then break end
 		check(obj)
 		if obj:IsA("Folder") then scanFolder(obj, 0) end
 	end
@@ -2082,11 +2096,11 @@ function F.findTarget()
 		local hum = S.stickyChar:FindFirstChildOfClass("Humanoid")
 		if not hum or hum.Health > 0 then
 			local p = F.aimPart(S.stickyChar)
-			if p then
+			if p and p.Parent then
 				local sp = F.worldToScreen(p.Position)
 				if sp then
 					stickyScore = (sp - center).Magnitude
-					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.12))
+					if stickyScore <= maxFov and (ignoreWalls or F.hasLOS(p, 0.2))
 					and (not ghostPos or (p.Position - ghostPos).Magnitude <= ghostRange) then
 						stickyPart, stickyValid = p, true
 					end
@@ -2095,11 +2109,14 @@ function F.findTarget()
 		end
 	end
 
-	local best, bestChar, bestScore, total, inFov = nil, nil, math.huge, 0, 0
+	-- Recolecta candidatos por distancia en pantalla, LOS solo al mejor
+	local cands = S.cands
+	local n = 0
+	local total, inFov = 0, 0
 
 	local function consider(char)
 		local part = F.aimPart(char)
-		if not part then return end
+		if not part or not part.Parent then return end
 		if ghostPos and (part.Position - ghostPos).Magnitude > ghostRange then return end
 		local wd = (part.Position - camPos).Magnitude
 		if wd > maxDist then return end
@@ -2108,9 +2125,11 @@ function F.findTarget()
 		local d = (sp - center).Magnitude
 		if d > maxFov then return end
 		inFov += 1
-		if d < bestScore and (ignoreWalls or F.hasLOS(part, 0.12)) then
-			bestScore, best, bestChar = d, part, char
-		end
+		if n >= 24 then return end
+		n += 1
+		local e = cands[n]
+		if not e then e = {}; cands[n] = e end
+		e[1], e[2], e[3] = d, part, char
 	end
 
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -2119,7 +2138,6 @@ function F.findTarget()
 			consider(player.Character)
 		end
 	end
-
 	if State.AimbotBots then
 		for _, m in ipairs(botCache) do
 			if F.validChar(m) then
@@ -2130,6 +2148,24 @@ function F.findTarget()
 	end
 
 	S.dbgTargets, S.dbgInFov = total, inFov
+
+	local best, bestChar, bestScore = nil, nil, math.huge
+	if n > 0 then
+		local buf = S.candSort
+		for i = 1, n do buf[i] = cands[i] end
+		for i = n + 1, (S.candSortN or 0) do buf[i] = nil end
+		S.candSortN = n
+		if n > 1 then
+			table.sort(buf, function(a, b) return a[1] < b[1] end)
+		end
+		for i = 1, n do
+			local e = buf[i]
+			if ignoreWalls or F.hasLOS(e[2], 0.2) then
+				best, bestChar, bestScore = e[2], e[3], e[1]
+				break
+			end
+		end
+	end
 
 	if stickyValid and (not best or stickyScore <= bestScore * bias) then
 		S.stickyUntil = now + CONFIG.StickyTime
@@ -2477,16 +2513,24 @@ function F.drawEntry(key, char, label, isBot)
 	end
 	for i = used + 1, #d.skel do d.skel[i].Visible = false end
 	if State.EspHighlight and not CONFIG.StreamMode then
-		if d.hl.Adornee ~= char then d.hl.Adornee = char end
-		if d.hl.FillColor ~= col then
-			d.hl.FillColor = col
-			d.hl.OutlineColor = col
+		local already = d.hl.Enabled
+		if already or (S.hlUsed or 0) < 22 then
+			if d.hl.Adornee ~= char then d.hl.Adornee = char end
+			if d.hl.FillColor ~= col then
+				d.hl.FillColor = col
+				d.hl.OutlineColor = col
+			end
+			local ft = enemy and 0.42 or 0.75
+			local ot = enemy and 0 or 0.55
+			if d.hl.FillTransparency ~= ft then d.hl.FillTransparency = ft end
+			if d.hl.OutlineTransparency ~= ot then d.hl.OutlineTransparency = ot end
+			if not already then
+				d.hl.Enabled = true
+				S.hlUsed = (S.hlUsed or 0) + 1
+			end
+		else
+			d.hl.Enabled = false
 		end
-		local ft = enemy and 0.42 or 0.75
-		local ot = enemy and 0 or 0.55
-		if d.hl.FillTransparency ~= ft then d.hl.FillTransparency = ft end
-		if d.hl.OutlineTransparency ~= ot then d.hl.OutlineTransparency = ot end
-		if not d.hl.Enabled then d.hl.Enabled = true end
 	else
 		if d.hl.Enabled then d.hl.Enabled = false end
 	end
@@ -2501,6 +2545,7 @@ function F.updateESP()
 	local c = F.getCam()
 	if not c then return end
 	espFolder.Visible = not CONFIG.StreamMode
+	S.hlUsed = 0
 	if not State.EspMaster then
 		for _, d in pairs(espCache) do F.hideESP(d) end
 		S.dbgEsp = 0
@@ -2817,7 +2862,7 @@ function F.noclipStep(dt)
 	if not hrp then return end
 	S.noclipTimer += dt
 	local moving = hrp.AssemblyLinearVelocity.Magnitude > 0.8
-	local interval = moving and 0.15 or 0.6
+	local interval = moving and 0.18 or 0.7
 	if S.noclipTimer >= interval then
 		S.noclipTimer = 0
 		local params = S.noclipParams
@@ -2903,7 +2948,6 @@ function F.ghostOn()
 		return
 	end
 
-	-- el cuerpo queda plantado, fisico y con su idle: los demas te ven ahi
 	local controls = F.ghostControls()
 	if controls then pcall(function() controls:Disable() end) end
 	local savedWalk = hum.WalkSpeed
@@ -2926,7 +2970,6 @@ function F.ghostOn()
 	local savedCamType = c.CameraType
 	pcall(function() c.CameraType = Enum.CameraType.Scriptable end)
 
-	-- camara atras a altura de cabeza, como una tercera persona normal
 	local look = c.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
@@ -3291,7 +3334,7 @@ function F.optimizerSweep()
 			if not S.opt.on then break end
 			F.optProcess(d)
 			n += 1
-			if n >= 250 then n = 0; task.wait() end
+			if n >= 300 then n = 0; task.wait() end
 		end
 		F.optimizerDrain(1500)
 	end)
@@ -3585,7 +3628,7 @@ function F.hfStep(dt)
 			if n >= 250 then break end
 		end
 	end
-	if S.hf.sweepT >= 5 then
+	if S.hf.sweepT >= 8 then
 		S.hf.sweepT = 0
 		task.spawn(function() pcall(F.hfSweep) end)
 	end
@@ -4704,7 +4747,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.1"
+versionLbl.Text = "FEKAS0 1.2.2"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -5596,6 +5639,7 @@ end)
 
 task.spawn(function()
 	while task.wait(0.5) do
+		if not screenGui.Parent then break end
 		if U.pageTeam and U.pageTeam.frame.Visible then pcall(F.refreshTeamPage) end
 	end
 end)
@@ -6127,10 +6171,11 @@ U.bypassFixBtn = F.makeButton(U.pageConfig, "Bypass: reparar ahora", 7)
 U.bypassFixBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.bypassFixBtn)
 U.bypassFixBtn.MouseButton1Click:Connect(function()
+	pcall(F.removeSilentHooks)
 	pcall(F.stealthScrub)
 	pcall(F.protectGui, screenGui)
 	pcall(F.attachGui, screenGui)
-	pcall(F.hookVerify)
+	pcall(F.installSilentHooks)
 	pcall(F.rerollOrder)
 	F.notify("Bypass reparado")
 end)
@@ -6341,7 +6386,6 @@ function F.applyConfig(data)
 	if legacyLvl[CONFIG.OptLevel] then CONFIG.OptLevel = legacyLvl[CONFIG.OptLevel] end
 	local okLvl = false
 	for _, v in ipairs(S.OPT_LEVELS) do if v == CONFIG.OptLevel then okLvl = true end end
-	if not okLvl then CONFIG.optLevel = "Medium" end
 	if not okLvl then CONFIG.OptLevel = "Medium" end
 
 	if type(data.accent) == "number" then
@@ -6752,11 +6796,18 @@ end
 F.bind(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
 	pcall(F.applyLayout)
 	local c = Workspace.CurrentCamera
-	if c then F.bind(c:GetPropertyChangedSignal("ViewportSize"), F.applyLayout) end
+	if S.vpConn then pcall(function() S.vpConn:Disconnect() end) end
+	if c then
+		S.vpConn = c:GetPropertyChangedSignal("ViewportSize"):Connect(F.applyLayout)
+		CONNS[#CONNS + 1] = S.vpConn
+	end
 end)
 do
 	local c = Workspace.CurrentCamera
-	if c then F.bind(c:GetPropertyChangedSignal("ViewportSize"), F.applyLayout) end
+	if c then
+		S.vpConn = c:GetPropertyChangedSignal("ViewportSize"):Connect(F.applyLayout)
+		CONNS[#CONNS + 1] = S.vpConn
+	end
 end
 
 F.bind(UserInputService.InputEnded, function(input)
@@ -6968,18 +7019,26 @@ local HOOKS = {}
 
 function F.installHook(obj, key, fn)
 	if not obj then return false end
+	local reg = S.hookKeys[obj]
+	if reg and reg[key] then return true end
 	local orig = obj[key]
 	if type(orig) ~= "function" then return false end
 	if typeof(hookfunction) == "function" then
 		local o = pcall(hookfunction, orig, fn)
 		if o then
 			HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "hook" }
+			reg = S.hookKeys[obj] or {}
+			reg[key] = true
+			S.hookKeys[obj] = reg
 			return true
 		end
 	end
 	local o = pcall(function() obj[key] = fn end)
 	if o and obj[key] == fn then
 		HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "shadow" }
+		reg = S.hookKeys[obj] or {}
+		reg[key] = true
+		S.hookKeys[obj] = reg
 		return true
 	end
 	return false
@@ -7304,6 +7363,7 @@ function F.removeSilentHooks()
 		end)
 		HOOKS[i] = nil
 	end
+	S.hookKeys = {}
 	S.directHooksOK = false
 	S.raycastHook = nil
 	if S.mouseMetaHooked and S.mouseOldIndex and realMouse then
@@ -7556,6 +7616,7 @@ function F.autoFireStep(target, alignDeg)
 end
 
 function F.stepRaw(dt)
+	if S.closing then return end
 	T.dt = dt
 	S.frameId += 1
 	local c = F.getCam()
@@ -7589,7 +7650,7 @@ function F.stepRaw(dt)
 	T.calTimer += dt
 	if T.calTimer > 0.35 then T.calTimer = 0; pcall(F.calibrateGui) end
 	T.botTimer += dt
-	if T.botTimer > 0.8 then T.botTimer = 0; pcall(F.scanBots) end
+	if T.botTimer > 1.2 then T.botTimer = 0; pcall(F.scanBots) end
 	T.roleTimer += dt
 	if T.roleTimer > 0.7 then T.roleTimer = 0; pcall(F.roleStep) end
 	T.teamDiscTimer += dt
@@ -7601,7 +7662,7 @@ function F.stepRaw(dt)
 
 	if State.Optimizer then
 		T.optScan += dt
-		if T.optScan > 8 then T.optScan = 0; pcall(F.optimizerSweep) end
+		if T.optScan > 15 then T.optScan = 0; pcall(F.optimizerSweep) end
 		T.optDrain += dt
 		if T.optDrain > 0.15 then
 			T.optDrain = 0
@@ -7636,7 +7697,12 @@ function F.stepRaw(dt)
 		S.espSkip += 1
 		needEsp = (S.espSkip % 2 == 0)
 	end
-	if needEsp then
+	-- ESP con limite de frecuencia: menos instancias por frame = menos crashes
+	S.espAcc += dt
+	local espStep = IS_MOBILE and 0.045 or 0.03
+	if #Players:GetPlayers() > 14 then espStep += 0.02 end
+	if needEsp and S.espAcc >= espStep then
+		S.espAcc = 0
 		local o1, e1 = pcall(F.updateESP)
 		if not o1 then F.noteErr(e1) end
 	end
@@ -7651,14 +7717,18 @@ function F.stepRaw(dt)
 	end
 
 	if State.FastFire or State.NoReload then
-		pcall(F.applyWeapon)
+		S.wpnT += dt
+		if S.wpnT > 0.05 then S.wpnT = 0; pcall(F.applyWeapon) end
 		T.weaponScan += dt
 		if T.weaponScan > 1.0 then
 			T.weaponScan = 0
 			pcall(F.scanWeapon)
 		end
 	end
-	if State.NoReload then pcall(F.reloadAnimStep) end
+	if State.NoReload then
+		S.reloadT += dt
+		if S.reloadT > 0.1 then S.reloadT = 0; pcall(F.reloadAnimStep) end
+	end
 
 	T.pingTimer += dt
 	if T.pingTimer > 1 then
@@ -7715,49 +7785,53 @@ function F.stepRaw(dt)
 
 	pcall(F.crosshairStep, dt)
 
-	if CONFIG.Debug then
-		local hk = "fail"
-		if S.namecallHooked then hk = "namecall" elseif S.directHooksOK then hk = "direct" end
-		U.statusLabel.Text = string.format(
-			"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | eng:%s fail:%d | fps:%d",
-			S.dbgTargets, S.dbgInFov, S.dbgEsp, #botCache, firing and "yes" or "no",
-			SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, S.camMode, S.camFail, math.floor(T.fps + 0.5)
-		)
-		U.statusLabel.Visible = not CONFIG.StreamMode
-	else
-		local tags = {}
-		if State.Aimbot then
-			local t = "MASTER/" .. CONFIG.Mode
-			if vectored then t = t .. "/" .. (S.ENGINE_LABEL[S.camMode] or "?") end
-			if F.isMaxSpeed() then t = t .. " [LOCK]" end
-			if CONFIG.AutoFire then t = t .. " [AF:" .. CONFIG.AutoFireMethod .. "]" end
-			if vectored and CONFIG.AimMode == "OnShoot" and not CONFIG.AutoFire then
-				t = t .. (firing and " [shoot]" or " [wait]")
+	S.statusT += dt
+	if S.statusT > 0.18 then
+		S.statusT = 0
+		if CONFIG.Debug then
+			local hk = "fail"
+			if S.namecallHooked then hk = "namecall" elseif S.directHooksOK then hk = "direct" end
+			U.statusLabel.Text = string.format(
+				"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | eng:%s fail:%d | fps:%d",
+				S.dbgTargets, S.dbgInFov, S.dbgEsp, #botCache, firing and "yes" or "no",
+				SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, S.camMode, S.camFail, math.floor(T.fps + 0.5)
+			)
+			U.statusLabel.Visible = not CONFIG.StreamMode
+		else
+			local tags = {}
+			if State.Aimbot then
+				local t = "MASTER/" .. CONFIG.Mode
+				if vectored then t = t .. "/" .. (S.ENGINE_LABEL[S.camMode] or "?") end
+				if F.isMaxSpeed() then t = t .. " [LOCK]" end
+				if CONFIG.AutoFire then t = t .. " [AF:" .. CONFIG.AutoFireMethod .. "]" end
+				if vectored and CONFIG.AimMode == "OnShoot" and not CONFIG.AutoFire then
+					t = t .. (firing and " [shoot]" or " [wait]")
+				end
+				tags[#tags + 1] = t
 			end
-			tags[#tags + 1] = t
+			if CONFIG.Magnet then tags[#tags + 1] = "MAGNET " .. CONFIG.MagnetTipo end
+			if State.Ghost then tags[#tags + 1] = "GHOST" end
+			if State.Crosshair then tags[#tags + 1] = "XHAIR" end
+			if State.CrosshairShiftLock then
+				tags[#tags + 1] = S.shiftLockOn and "SHIFTLOCK LINK" or "SHIFTLOCK"
+			end
+			if CONFIG.IgnoreWallsShots then tags[#tags + 1] = "PIERCE" end
+			if State.Fly then tags[#tags + 1] = "FLY" end
+			if State.Speed then tags[#tags + 1] = "SPD" end
+			if State.NoClip then tags[#tags + 1] = "NOCLIP" end
+			if State.Spin then tags[#tags + 1] = "SPIN" end
+			if State.Hitbox then tags[#tags + 1] = "HITBOX" end
+			if State.FastFire then tags[#tags + 1] = "FASTFIRE" end
+			if State.NoReload then tags[#tags + 1] = "NORELOAD" end
+			if State.Immortal then tags[#tags + 1] = "IMMORTAL" end
+			if State.HighFps then tags[#tags + 1] = "HFPS" end
+			if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
+			if State.NightSky then tags[#tags + 1] = "NIGHT" end
+			if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
+			if F.bypassOn() then tags[#tags + 1] = "BYPASS/" .. CONFIG.BypassLevel end
+			U.statusLabel.Text = "FEKAS0" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
+			U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 		end
-		if CONFIG.Magnet then tags[#tags + 1] = "MAGNET " .. CONFIG.MagnetTipo end
-		if State.Ghost then tags[#tags + 1] = "GHOST" end
-		if State.Crosshair then tags[#tags + 1] = "XHAIR" end
-		if State.CrosshairShiftLock then
-			tags[#tags + 1] = S.shiftLockOn and "SHIFTLOCK LINK" or "SHIFTLOCK"
-		end
-		if CONFIG.IgnoreWallsShots then tags[#tags + 1] = "PIERCE" end
-		if State.Fly then tags[#tags + 1] = "FLY" end
-		if State.Speed then tags[#tags + 1] = "SPD" end
-		if State.NoClip then tags[#tags + 1] = "NOCLIP" end
-		if State.Spin then tags[#tags + 1] = "SPIN" end
-		if State.Hitbox then tags[#tags + 1] = "HITBOX" end
-		if State.FastFire then tags[#tags + 1] = "FASTFIRE" end
-		if State.NoReload then tags[#tags + 1] = "NORELOAD" end
-		if State.Immortal then tags[#tags + 1] = "IMMORTAL" end
-		if State.HighFps then tags[#tags + 1] = "HFPS" end
-		if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
-		if State.NightSky then tags[#tags + 1] = "NIGHT" end
-		if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
-		if F.bypassOn() then tags[#tags + 1] = "BYPASS/" .. CONFIG.BypassLevel end
-		U.statusLabel.Text = "FEKAS0" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
-		U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 	end
 
 	if not target then
@@ -7893,14 +7967,16 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.1 loaded")
+print("[FEKAS0] v1.2.2 loaded")
 
 ENV.FEKAS0Unload = function()
+	S.closing = true
 	pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
 	pcall(function() RunService:UnbindFromRenderStep(GHOST_STEP) end)
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
 	pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
+	CONNS = {}
 	pcall(F.removeSilentHooks)
 	pcall(F.camRestore)
 	pcall(F.ghostOff)
