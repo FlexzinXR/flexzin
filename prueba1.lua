@@ -3421,14 +3421,13 @@ end)
 
 -- ==================== UI ====================
 L.BTN_H = IS_MOBILE and 46 or 40
-L.BTN_GAP = 0
-L.SIDEBAR_W = IS_MOBILE and 108 or 116
-L.TOPBAR_H = IS_MOBILE and 48 or 42
-L.TITLE_H = IS_MOBILE and 54 or 50
-L.SEC_H = IS_MOBILE and 28 or 26
-L.SLIDER_H = IS_MOBILE and 60 or 54
-L.MENU_W = IS_MOBILE and 308 or 346
-L.ROWS = 8
+L.SIDEBAR_W = IS_MOBILE and 118 or 132
+L.TOPBAR_H = IS_MOBILE and 48 or 44
+L.TITLE_H = IS_MOBILE and 56 or 58
+L.SEC_H = IS_MOBILE and 30 or 30
+L.SLIDER_H = IS_MOBILE and 58 or 56
+L.MENU_W = IS_MOBILE and 380 or 560
+L.ROWS = 9
 L.contentH = L.ROWS * L.BTN_H
 L.menuH = L.TOPBAR_H + L.TITLE_H + L.contentH
 
@@ -3476,7 +3475,7 @@ function F.animStep(dt)
 		U.main.BackgroundTransparency = 0.04 + 0.96 * fade
 	end
 	if U.mainCorner then
-		U.mainCorner.CornerRadius = UDim.new(0, 14 + 26 * (1 - math.min(1, t * 1.5)))
+		U.mainCorner.CornerRadius = UDim.new(0, 16 + 26 * (1 - math.min(1, t * 1.5)))
 	end
 	if a.t >= 1 then
 		a.active = false
@@ -3484,7 +3483,7 @@ function F.animStep(dt)
 		if a.dir > 0 then
 			a.s = 1
 			U.main.BackgroundTransparency = 0.04
-			if U.mainCorner then U.mainCorner.CornerRadius = UDim.new(0, 14) end
+			if U.mainCorner then U.mainCorner.CornerRadius = UDim.new(0, 16) end
 		else
 			a.s = 0.62
 			U.main.BackgroundTransparency = 1
@@ -3524,23 +3523,26 @@ function F.menuRipple(count)
 end
 
 function F.staggerIn()
-	local page
-	for _, p in pairs(U.pages) do if p.Visible then page = p end end
+	local page = U.pages[U.currentTab]
 	if not page then return end
 	local i = 0
-	for _, ch in ipairs(page:GetChildren()) do
-		if ch:IsA("GuiObject") then
-			i += 1
-			local labs = {}
-			for _, d in ipairs(ch:GetDescendants()) do
-				if d:IsA("TextLabel") then labs[#labs + 1] = d end
-			end
-			for _, d in ipairs(labs) do d.TextTransparency = 1 end
-			task.delay(0.03 + i * 0.022, function()
-				for _, d in ipairs(labs) do
-					if d.Parent then F.tween(d, { TextTransparency = 0 }, 0.3) end
+	for _, col in ipairs({ page.left, page.right }) do
+		if col then
+			for _, ch in ipairs(col:GetChildren()) do
+				if ch:IsA("GuiObject") then
+					i += 1
+					local labs = {}
+					for _, d in ipairs(ch:GetDescendants()) do
+						if d:IsA("TextLabel") then labs[#labs + 1] = d end
+					end
+					for _, d in ipairs(labs) do d.TextTransparency = 1 end
+					task.delay(0.03 + i * 0.016, function()
+						for _, d in ipairs(labs) do
+							if d.Parent then F.tween(d, { TextTransparency = 0 }, 0.3) end
+						end
+					end)
 				end
-			end)
+			end
 		end
 	end
 end
@@ -3774,7 +3776,7 @@ U.main.ZIndex = 5
 U.main.Visible = true
 U.main.ClipsDescendants = true
 U.main.Parent = root
-F.rounded(U.main, 14)
+F.rounded(U.main, 16)
 U.mainCorner = U.main:FindFirstChildOfClass("UICorner")
 local mainStroke = F.rim(U.main, C.LINE, 0.15)
 F.regLine(mainStroke)
@@ -3810,7 +3812,7 @@ local dotGap = IS_MOBILE and 8 or 7
 local function makeDot(col, idx)
 	local d = Instance.new("TextButton")
 	d.Size = UDim2.fromOffset(dotSize, dotSize)
-	d.Position = UDim2.fromOffset(14 + (idx - 1) * (dotSize + dotGap), (L.TOPBAR_H - dotSize) / 2)
+	d.Position = UDim2.fromOffset(16 + (idx - 1) * (dotSize + dotGap), (L.TOPBAR_H - dotSize) / 2)
 	d.BackgroundColor3 = col
 	d.BorderSizePixel = 0
 	d.Text = ""
@@ -3821,7 +3823,7 @@ local function makeDot(col, idx)
 	F.pressFx(d)
 	return d
 end
-U.closeBtn = makeDot(C.RED_DOT, 1)
+local redDot = makeDot(C.RED_DOT, 1)
 local yellowDot = makeDot(C.YEL_DOT, 2)
 local greenDot = makeDot(C.GRN_DOT, 3)
 
@@ -3837,7 +3839,7 @@ titleBox.Parent = U.header
 local titleLay = Instance.new("UIListLayout")
 titleLay.FillDirection = Enum.FillDirection.Horizontal
 titleLay.VerticalAlignment = Enum.VerticalAlignment.Center
-titleLay.Padding = UDim.new(0, 6)
+titleLay.Padding = UDim.new(0, 7)
 titleLay.SortOrder = Enum.SortOrder.LayoutOrder
 titleLay.Parent = titleBox
 
@@ -3847,7 +3849,7 @@ brandLbl.AutomaticSize = Enum.AutomaticSize.X
 brandLbl.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 brandLbl.BackgroundTransparency = 1
 brandLbl.Font = Enum.Font.GothamBold
-brandLbl.TextSize = IS_MOBILE and 14 or 13
+brandLbl.TextSize = IS_MOBILE and 15 or 14
 brandLbl.TextColor3 = C.TEXT
 brandLbl.Text = "FEKAS0"
 brandLbl.ZIndex = 9
@@ -3860,7 +3862,7 @@ dashLbl.AutomaticSize = Enum.AutomaticSize.X
 dashLbl.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 dashLbl.BackgroundTransparency = 1
 dashLbl.Font = Enum.Font.GothamMedium
-dashLbl.TextSize = IS_MOBILE and 14 or 13
+dashLbl.TextSize = IS_MOBILE and 15 or 14
 dashLbl.TextColor3 = C.SUB
 dashLbl.Text = "—"
 dashLbl.ZIndex = 9
@@ -3873,17 +3875,42 @@ U.titleTab.AutomaticSize = Enum.AutomaticSize.X
 U.titleTab.Size = UDim2.fromOffset(0, L.TOPBAR_H)
 U.titleTab.BackgroundTransparency = 1
 U.titleTab.Font = Enum.Font.GothamBold
-U.titleTab.TextSize = IS_MOBILE and 14 or 13
+U.titleTab.TextSize = IS_MOBILE and 15 or 14
 U.titleTab.TextColor3 = C.SUB
 U.titleTab.Text = "ESP"
 U.titleTab.ZIndex = 9
 U.titleTab.Parent = titleBox
 F.regSub(U.titleTab)
 
+-- X de cierre
+U.closeBtn = Instance.new("TextButton")
+U.closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+U.closeBtn.Position = UDim2.new(1, -14, 0.5, 0)
+U.closeBtn.Size = UDim2.fromOffset(IS_MOBILE and 30 or 26, IS_MOBILE and 30 or 26)
+U.closeBtn.BackgroundColor3 = C.SEL
+U.closeBtn.BackgroundTransparency = 1
+U.closeBtn.BorderSizePixel = 0
+U.closeBtn.Font = Enum.Font.GothamBold
+U.closeBtn.TextSize = IS_MOBILE and 16 or 14
+U.closeBtn.TextColor3 = C.SUB
+U.closeBtn.Text = "✕"
+U.closeBtn.AutoButtonColor = false
+U.closeBtn.ZIndex = 10
+U.closeBtn.Parent = U.header
+F.rounded(U.closeBtn, 8)
+F.pressFx(U.closeBtn)
+F.regSub(U.closeBtn)
+U.closeBtn.MouseEnter:Connect(function()
+	F.tween(U.closeBtn, { BackgroundTransparency = 0.85, TextColor3 = C.TEXT }, 0.15)
+end)
+U.closeBtn.MouseLeave:Connect(function()
+	F.tween(U.closeBtn, { BackgroundTransparency = 1, TextColor3 = C.SUB }, 0.18)
+end)
+
 -- pill de tema
 local themePill = Instance.new("Frame")
 themePill.AnchorPoint = Vector2.new(1, 0.5)
-themePill.Position = UDim2.new(1, -12, 0.5, 0)
+themePill.Position = UDim2.new(1, -48, 0.5, 0)
 themePill.Size = UDim2.fromOffset(IS_MOBILE and 62 or 56, IS_MOBILE and 28 or 24)
 themePill.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
 themePill.BorderSizePixel = 0
@@ -3945,18 +3972,17 @@ U.tabBar.Parent = U.main
 F.regBg(U.tabBar, C.SIDEBAR, C.SIDEBAR_L)
 
 local sideLay = Instance.new("UIListLayout")
-sideLay.Padding = UDim.new(0, 2)
+sideLay.Padding = UDim.new(0, 3)
 sideLay.SortOrder = Enum.SortOrder.LayoutOrder
 sideLay.Parent = U.tabBar
 
 local sidePad = Instance.new("UIPadding")
-sidePad.PaddingTop = UDim.new(0, 10)
-sidePad.PaddingLeft = UDim.new(0, 8)
-sidePad.PaddingRight = UDim.new(0, 8)
-sidePad.PaddingBottom = UDim.new(0, 26)
+sidePad.PaddingTop = UDim.new(0, 12)
+sidePad.PaddingLeft = UDim.new(0, 10)
+sidePad.PaddingRight = UDim.new(0, 10)
+sidePad.PaddingBottom = UDim.new(0, 30)
 sidePad.Parent = U.tabBar
 
--- divisor de la sidebar (fuera del layout)
 local sideDiv = Instance.new("Frame")
 sideDiv.Position = UDim2.fromOffset(L.SIDEBAR_W, L.TOPBAR_H)
 sideDiv.Size = UDim2.new(0, 1, 1, -L.TOPBAR_H)
@@ -3966,11 +3992,10 @@ sideDiv.ZIndex = 8
 sideDiv.Parent = U.main
 F.regLine(sideDiv)
 
--- versión (fuera del layout)
 local versionLbl = Instance.new("TextLabel")
 versionLbl.AnchorPoint = Vector2.new(0, 1)
-versionLbl.Position = UDim2.new(0, 12, 1, -9)
-versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 20, 14)
+versionLbl.Position = UDim2.new(0, 14, 1, -10)
+versionLbl.Size = UDim2.fromOffset(L.SIDEBAR_W - 24, 14)
 versionLbl.BackgroundTransparency = 1
 versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
@@ -3994,11 +4019,11 @@ U.contentScale.Scale = 1
 U.contentScale.Parent = U.content
 
 U.pageTitle = Instance.new("TextLabel")
-U.pageTitle.Position = UDim2.fromOffset(18, IS_MOBILE and 12 or 10)
-U.pageTitle.Size = UDim2.new(1, -120, 0, 30)
+U.pageTitle.Position = UDim2.fromOffset(20, IS_MOBILE and 14 or 12)
+U.pageTitle.Size = UDim2.new(1, -140, 0, 32)
 U.pageTitle.BackgroundTransparency = 1
 U.pageTitle.Font = Enum.Font.GothamBold
-U.pageTitle.TextSize = IS_MOBILE and 20 or 19
+U.pageTitle.TextSize = IS_MOBILE and 22 or 21
 U.pageTitle.TextColor3 = C.TEXT
 U.pageTitle.TextXAlignment = Enum.TextXAlignment.Left
 U.pageTitle.Text = "ESP"
@@ -4008,8 +4033,8 @@ F.regTxt(U.pageTitle, C.TEXT, C.TEXT_L)
 
 U.optCount = Instance.new("TextLabel")
 U.optCount.AnchorPoint = Vector2.new(1, 0)
-U.optCount.Position = UDim2.new(1, -18, 0, IS_MOBILE and 20 or 18)
-U.optCount.Size = UDim2.fromOffset(90, 16)
+U.optCount.Position = UDim2.new(1, -20, 0, IS_MOBILE and 22 or 20)
+U.optCount.Size = UDim2.fromOffset(100, 16)
 U.optCount.BackgroundTransparency = 1
 U.optCount.Font = Enum.Font.GothamMedium
 U.optCount.TextSize = 11
@@ -4033,14 +4058,22 @@ U.pages, U.tabButtons = {}, {}
 U.holdStops = {}
 U.tpRows = {}
 U.currentTab = "ESP"
-local TAB_ORDER = { "ESP", "AIMBOT", "MISC", "TEAM", "CONFIG" }
+
+local function colOf(page)
+	if type(page) == "table" then return page.cur or page.left end
+	return page
+end
 
 function F.updateCount()
 	local n = 0
 	local page = U.pages[U.currentTab]
 	if page then
-		for _, ch in ipairs(page:GetChildren()) do
-			if ch:IsA("TextButton") and ch.Visible then n += 1 end
+		for _, col in ipairs({ page.left, page.right }) do
+			if col then
+				for _, ch in ipairs(col:GetChildren()) do
+					if ch:IsA("TextButton") and ch.Visible then n += 1 end
+				end
+			end
 		end
 	end
 	if U.optCount then U.optCount.Text = n .. " option" .. (n == 1 and "" or "s") end
@@ -4065,24 +4098,22 @@ function F.movePill(name)
 end
 
 function F.setTab(name)
-	if not U.pages[name] then return end
-	U.currentTab = name
-	for k, p in pairs(U.pages) do p.Visible = (k == name) end
-	F.movePill(name)
 	local page = U.pages[name]
-	if page then
-		page.Position = UDim2.fromOffset(14, 0)
-		F.spring(page, { Position = UDim2.fromOffset(0, 0) }, 0.5)
-	end
+	if not page then return end
+	U.currentTab = name
+	for k, p in pairs(U.pages) do p.frame.Visible = (k == name) end
+	F.movePill(name)
+	page.frame.Position = UDim2.fromOffset(16, 0)
+	F.spring(page.frame, { Position = UDim2.fromOffset(0, 0) }, 0.5)
 	U.contentScale.Scale = 0.92
 	F.spring(U.contentScale, { Scale = 1 }, 0.55)
 	if name == "TEAM" and F.refreshTeamPage then pcall(F.refreshTeamPage) end
 end
 
-function F.makeTab(name, order, icon, label)
+function F.makeTab(name, order, icon, label, single)
 	local btn = Instance.new("TextButton")
 	btn.LayoutOrder = order
-	btn.Size = UDim2.new(1, 0, 0, IS_MOBILE and 38 or 34)
+	btn.Size = UDim2.new(1, 0, 0, IS_MOBILE and 40 or 36)
 	btn.BackgroundTransparency = 1
 	btn.BorderSizePixel = 0
 	btn.Text = ""
@@ -4099,25 +4130,25 @@ function F.makeTab(name, order, icon, label)
 	bg.BorderSizePixel = 0
 	bg.ZIndex = 8
 	bg.Parent = btn
-	F.rounded(bg, 8)
+	F.rounded(bg, 9)
 	F.regBg(bg, C.SEL, C.SEL_L)
 
 	local iconBox = Instance.new("Frame")
 	iconBox.Name = "ItemIcon"
-	iconBox.Position = UDim2.fromOffset(7, 0.5)
+	iconBox.Position = UDim2.fromOffset(8, 0.5)
 	iconBox.AnchorPoint = Vector2.new(0, 0.5)
-	iconBox.Size = UDim2.fromOffset(22, 22)
+	iconBox.Size = UDim2.fromOffset(24, 24)
 	iconBox.BackgroundColor3 = C.SEL
 	iconBox.BorderSizePixel = 0
 	iconBox.ZIndex = 9
 	iconBox.Parent = btn
-	F.rounded(iconBox, 6)
+	F.rounded(iconBox, 7)
 
 	local iconLbl = Instance.new("TextLabel")
 	iconLbl.Size = UDim2.fromScale(1, 1)
 	iconLbl.BackgroundTransparency = 1
 	iconLbl.Font = Enum.Font.GothamBold
-	iconLbl.TextSize = 12
+	iconLbl.TextSize = 13
 	iconLbl.TextColor3 = C.WHITE
 	iconLbl.Text = icon
 	iconLbl.ZIndex = 10
@@ -4125,38 +4156,60 @@ function F.makeTab(name, order, icon, label)
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "ItemLabel"
-	lbl.Position = UDim2.fromOffset(37, 0)
-	lbl.Size = UDim2.new(1, -42, 1, 0)
+	lbl.Position = UDim2.fromOffset(40, 0)
+	lbl.Size = UDim2.new(1, -46, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamMedium
-	lbl.TextSize = IS_MOBILE and 12 or 11
+	lbl.TextSize = IS_MOBILE and 13 or 12
 	lbl.TextColor3 = C.SUB
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.Text = label
 	lbl.ZIndex = 9
 	lbl.Parent = btn
 	F.regSub(lbl)
 
-	local page = Instance.new("ScrollingFrame")
-	page.Position = UDim2.fromOffset(0, L.TITLE_H)
-	page.Size = UDim2.new(1, 0, 1, -L.TITLE_H)
-	page.BackgroundTransparency = 1
-	page.BorderSizePixel = 0
-	page.ScrollBarThickness = 3
-	page.ScrollBarImageColor3 = C.ACCENT
-	page.CanvasSize = UDim2.new()
-	pcall(function() page.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
-	page.Visible = false
-	page.ZIndex = 8
-	page.Parent = U.content
-	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 0)
-	lay.SortOrder = Enum.SortOrder.LayoutOrder
-	lay.Parent = page
-	local pad = Instance.new("UIPadding")
-	pad.PaddingTop = UDim.new(0, 4)
-	pad.PaddingBottom = UDim.new(0, 14)
-	pad.Parent = page
+	local holder = Instance.new("Frame")
+	holder.Position = UDim2.fromOffset(0, L.TITLE_H)
+	holder.Size = UDim2.new(1, 0, 1, -L.TITLE_H)
+	holder.BackgroundTransparency = 1
+	holder.Visible = false
+	holder.ZIndex = 8
+	holder.Parent = U.content
+
+	local page = { name = name, frame = holder, cols = single and 1 or 2 }
+
+	local function mkCol(posX, sizeW)
+		local sc = Instance.new("ScrollingFrame")
+		sc.Position = UDim2.new(0, posX, 0, 0)
+		sc.Size = sizeW
+		sc.BackgroundTransparency = 1
+		sc.BorderSizePixel = 0
+		sc.ScrollBarThickness = 3
+		sc.ScrollBarImageColor3 = C.ACCENT
+		sc.CanvasSize = UDim2.new()
+		pcall(function() sc.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+		sc.ZIndex = 8
+		sc.Parent = holder
+		local lay = Instance.new("UIListLayout")
+		lay.Padding = UDim.new(0, 0)
+		lay.SortOrder = Enum.SortOrder.LayoutOrder
+		lay.Parent = sc
+		local pad = Instance.new("UIPadding")
+		pad.PaddingTop = UDim.new(0, 4)
+		pad.PaddingBottom = UDim.new(0, 16)
+		pad.Parent = sc
+		return sc
+	end
+
+	if single then
+		page.left = mkCol(0, UDim2.new(1, 0, 1, 0))
+	else
+		page.left = mkCol(0, UDim2.new(0.5, -12, 1, 0))
+		page.right = mkCol(0, UDim2.new(0.5, -12, 1, 0))
+		page.right.Position = UDim2.new(0.5, 6, 0, 0)
+	end
+	page.cur = page.left
 
 	U.tabButtons[name] = btn
 	U.pages[name] = page
@@ -4164,7 +4217,10 @@ function F.makeTab(name, order, icon, label)
 	return page
 end
 
-function F.makeSection(parent, order, text)
+function F.makeSection(page, order, text, col)
+	if col == "R" and page.right then page.cur = page.right end
+	if col == "L" then page.cur = page.left end
+	local parent = colOf(page)
 	local row = Instance.new("Frame")
 	row.LayoutOrder = order
 	row.Size = UDim2.new(1, 0, 0, L.SEC_H)
@@ -4172,8 +4228,8 @@ function F.makeSection(parent, order, text)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Position = UDim2.fromOffset(18, 0)
-	l.Size = UDim2.new(1, -30, 1, 0)
+	l.Position = UDim2.fromOffset(20, 0)
+	l.Size = UDim2.new(1, -34, 1, 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = 11
@@ -4186,7 +4242,8 @@ function F.makeSection(parent, order, text)
 	return l
 end
 
-function F.makeButton(parent, text, order, indent)
+function F.makeButton(page, text, order, indent)
+	local parent = colOf(page)
 	local b = Instance.new("TextButton")
 	b.LayoutOrder = order
 	b.Size = UDim2.new(1, 0, 0, L.BTN_H)
@@ -4204,13 +4261,14 @@ function F.makeButton(parent, text, order, indent)
 	F.pressFx(b)
 
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -74, 1, 0)
-	l.Position = UDim2.fromOffset(18 + (indent or 0), 0)
+	l.Size = UDim2.new(1, -78, 1, 0)
+	l.Position = UDim2.fromOffset(20 + (indent or 0), 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 14 or 13
 	l.TextColor3 = C.TEXT
 	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
 	l.Text = text
 	l.ZIndex = 9
 	l.Parent = b
@@ -4218,8 +4276,8 @@ function F.makeButton(parent, text, order, indent)
 
 	local sep = Instance.new("Frame")
 	sep.AnchorPoint = Vector2.new(0, 1)
-	sep.Position = UDim2.new(0, 18, 1, 0)
-	sep.Size = UDim2.new(1, -36, 0, 1)
+	sep.Position = UDim2.new(0, 20, 1, 0)
+	sep.Size = UDim2.new(1, -40, 0, 1)
 	sep.BackgroundColor3 = C.LINE
 	sep.BorderSizePixel = 0
 	sep.ZIndex = 9
@@ -4237,7 +4295,8 @@ function F.makeButton(parent, text, order, indent)
 	return b
 end
 
-function F.makeLabelRow(parent, order, text)
+function F.makeLabelRow(page, order, text)
+	local parent = colOf(page)
 	local row = Instance.new("Frame")
 	row.LayoutOrder = order
 	row.Size = UDim2.new(1, 0, 0, L.BTN_H)
@@ -4245,8 +4304,8 @@ function F.makeLabelRow(parent, order, text)
 	row.ZIndex = 8
 	row.Parent = parent
 	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -36, 1, 0)
-	l.Position = UDim2.fromOffset(18, 0)
+	l.Size = UDim2.new(1, -40, 1, 0)
+	l.Position = UDim2.fromOffset(20, 0)
 	l.BackgroundTransparency = 1
 	l.Font = Enum.Font.GothamMedium
 	l.TextSize = IS_MOBILE and 13 or 12
@@ -4260,11 +4319,11 @@ function F.makeLabelRow(parent, order, text)
 	return l
 end
 
-function F.makeToggle(parent, order, label, get, set)
-	local b = F.makeButton(parent, label, order)
+function F.makeToggle(page, order, label, get, set)
+	local b = F.makeButton(page, label, order)
 	local ind = Instance.new("Frame")
 	ind.AnchorPoint = Vector2.new(1, 0.5)
-	ind.Position = UDim2.new(1, -16, 0.5, 0)
+	ind.Position = UDim2.new(1, -18, 0.5, 0)
 	ind.Size = UDim2.fromOffset(IS_MOBILE and 42 or 38, IS_MOBILE and 24 or 21)
 	ind.BackgroundColor3 = C.TOG_OFF
 	ind.BorderSizePixel = 0
@@ -4312,7 +4371,8 @@ function F.makeToggle(parent, order, label, get, set)
 	return b
 end
 
-function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
+function F.makeSlider(page, order, text, get, set, min, max, step, fmt)
+	local parent = colOf(page)
 	local row = Instance.new("Frame")
 	row.LayoutOrder = order
 	row.Size = UDim2.new(1, 0, 0, L.SLIDER_H)
@@ -4322,21 +4382,22 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	row.ZIndex = 8
 	row.Parent = parent
 	local label = Instance.new("TextLabel")
-	label.Position = UDim2.fromOffset(18, IS_MOBILE and 9 or 7)
-	label.Size = UDim2.new(1, -120, 0, 16)
+	label.Position = UDim2.fromOffset(20, IS_MOBILE and 9 or 7)
+	label.Size = UDim2.new(1, -110, 0, 16)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamMedium
 	label.TextSize = IS_MOBILE and 13 or 12
 	label.TextColor3 = C.TEXT
 	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Text = text
 	label.ZIndex = 9
 	label.Parent = row
 	F.regTxt(label, C.TEXT, C.TEXT_L)
 	local valueLbl = Instance.new("TextLabel")
 	valueLbl.AnchorPoint = Vector2.new(1, 0)
-	valueLbl.Position = UDim2.new(1, -18, 0, IS_MOBILE and 9 or 7)
-	valueLbl.Size = UDim2.fromOffset(90, 16)
+	valueLbl.Position = UDim2.new(1, -20, 0, IS_MOBILE and 9 or 7)
+	valueLbl.Size = UDim2.fromOffset(80, 16)
 	valueLbl.BackgroundTransparency = 1
 	valueLbl.Font = Enum.Font.GothamBold
 	valueLbl.TextSize = IS_MOBILE and 13 or 12
@@ -4348,8 +4409,8 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	F.regSub(valueLbl)
 	local track = Instance.new("Frame")
 	track.AnchorPoint = Vector2.new(0, 1)
-	track.Position = UDim2.new(0, 18, 1, -14)
-	track.Size = UDim2.new(1, -36, 0, 4)
+	track.Position = UDim2.new(0, 20, 1, -14)
+	track.Size = UDim2.new(1, -40, 0, 4)
 	track.BackgroundColor3 = C.TOG_OFF
 	track.BorderSizePixel = 0
 	track.ZIndex = 9
@@ -4374,8 +4435,8 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	F.rounded(knob, 9999)
 	local sep = Instance.new("Frame")
 	sep.AnchorPoint = Vector2.new(0, 1)
-	sep.Position = UDim2.new(0, 18, 1, 0)
-	sep.Size = UDim2.new(1, -36, 0, 1)
+	sep.Position = UDim2.new(0, 20, 1, 0)
+	sep.Size = UDim2.new(1, -40, 0, 1)
 	sep.BackgroundColor3 = C.LINE
 	sep.BorderSizePixel = 0
 	sep.ZIndex = 9
@@ -4489,14 +4550,13 @@ end
 U.pageEsp    = F.makeTab("ESP", 2, "◉", "ESP")
 U.pageAimbot = F.makeTab("AIMBOT", 3, "✛", "Aimbot")
 U.pageMisc   = F.makeTab("MISC", 4, "▣", "Objects")
-U.pageTeam   = F.makeTab("TEAM", 5, "☰", "Enemies")
+U.pageTeam   = F.makeTab("TEAM", 5, "☰", "Enemies", true)
 U.pageConfig = F.makeTab("CONFIG", 7, "⚙", "Settings")
 
--- separadores de la sidebar
 do
 	local fLbl = Instance.new("TextLabel")
 	fLbl.LayoutOrder = 1
-	fLbl.Size = UDim2.new(1, 0, 0, 22)
+	fLbl.Size = UDim2.new(1, 0, 0, 24)
 	fLbl.BackgroundTransparency = 1
 	fLbl.Font = Enum.Font.GothamMedium
 	fLbl.TextSize = 10
@@ -4508,7 +4568,7 @@ do
 	F.regSub(fLbl)
 	local aLbl = Instance.new("TextLabel")
 	aLbl.LayoutOrder = 6
-	aLbl.Size = UDim2.new(1, 0, 0, 22)
+	aLbl.Size = UDim2.new(1, 0, 0, 24)
 	aLbl.BackgroundTransparency = 1
 	aLbl.Font = Enum.Font.GothamMedium
 	aLbl.TextSize = 10
@@ -4521,7 +4581,7 @@ do
 end
 
 -- ====== AIMBOT ======
-F.makeSection(U.pageAimbot, 0, "Aim")
+F.makeSection(U.pageAimbot, 0, "Aim", "L")
 F.makeToggle(U.pageAimbot, 1, "Master switch", function() return State.Aimbot end, function(v)
 	State.Aimbot = v
 	if v and CONFIG.Mode == "Silent" and not CONFIG.Hooks then
@@ -4531,7 +4591,6 @@ F.makeToggle(U.pageAimbot, 1, "Master switch", function() return State.Aimbot en
 	end
 	pcall(F.refreshModeUI)
 end)
-
 U.modeBtn = F.makeButton(U.pageAimbot, "Mode: " .. CONFIG.Mode, 2, 14)
 U.modeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.modeBtn)
@@ -4551,7 +4610,6 @@ U.modeBtn.MouseButton1Click:Connect(function()
 	F.refreshModeUI()
 	F.notify("Mode: " .. CONFIG.Mode)
 end)
-
 U.engineBtn = F.makeButton(U.pageAimbot, "Engine: Auto", 3, 14)
 U.engineBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.engineBtn)
@@ -4575,7 +4633,6 @@ U.engineBtn.MouseButton1Click:Connect(function()
 	F.refreshModeUI()
 	F.notify("Engine: " .. CONFIG.AimEngine)
 end)
-
 U.aimModeSel = F.makeButton(U.pageAimbot, "Aim: " .. CONFIG.AimMode, 4, 14)
 U.aimModeSel.TextColor3 = C.ACCENT_L
 F.regTextL(U.aimModeSel)
@@ -4590,7 +4647,6 @@ U.aimModeSel.MouseButton1Click:Connect(function()
 	U.aimModeSel.Text = "Aim: " .. (labels[CONFIG.AimMode] or CONFIG.AimMode)
 	F.notify("Aim mode: " .. (labels[CONFIG.AimMode] or CONFIG.AimMode))
 end)
-
 U.silentSel = F.makeButton(U.pageAimbot, "Silent: " .. CONFIG.SilentMode, 5, 14)
 U.silentSel.TextColor3 = C.ACCENT_L
 F.regTextL(U.silentSel)
@@ -4604,16 +4660,14 @@ U.silentSel.MouseButton1Click:Connect(function()
 	U.silentSel.Text = "Silent: " .. CONFIG.SilentMode
 	F.notify("Silent: " .. CONFIG.SilentMode)
 end)
-
 F.makeToggle(U.pageAimbot, 6, "Mark bots", function() return State.AimbotBots end, function(v) State.AimbotBots = v end)
 
-F.makeSection(U.pageAimbot, 7, "Range")
-U.fovSlider = F.makeSlider(U.pageAimbot, 8, "FOV", function() return CONFIG.FOV end, function(v)
+F.makeSection(U.pageAimbot, 0, "Range", "R")
+U.fovSlider = F.makeSlider(U.pageAimbot, 1, "FOV", function() return CONFIG.FOV end, function(v)
 	CONFIG.FOV = v
 	F.refreshFov()
 end, CONFIG.FOVMin, CONFIG.FOVMax, 5, function(v) return tostring(math.floor(v + 0.5)) end)
-
-U.aimSpeedSlider = F.makeSlider(U.pageAimbot, 9, "Aim speed", function() return CONFIG.AimSpeed end, function(v)
+U.aimSpeedSlider = F.makeSlider(U.pageAimbot, 2, "Aim speed", function() return CONFIG.AimSpeed end, function(v)
 	CONFIG.AimSpeed = v
 	if F.isMaxSpeed() then
 		U.aimSpeedSlider.label.Text = "MAX (lock)"
@@ -4624,19 +4678,15 @@ end, 1, CONFIG.AimSpeedMax, 5, function(v)
 	if v >= CONFIG.AimSpeedMax then return "MAX (lock)" end
 	return tostring(math.floor(v + 0.5))
 end)
-
-U.smoothSlider = F.makeSlider(U.pageAimbot, 10, "Smoothing", function() return CONFIG.AimSmooth end, function(v)
+U.smoothSlider = F.makeSlider(U.pageAimbot, 3, "Smoothing", function() return CONFIG.AimSmooth end, function(v)
 	CONFIG.AimSmooth = v
 end, 6, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-
-U.distSlider = F.makeSlider(U.pageAimbot, 11, "Distance", function() return CONFIG.MaxDistance end, function(v)
+U.distSlider = F.makeSlider(U.pageAimbot, 4, "Distance", function() return CONFIG.MaxDistance end, function(v)
 	CONFIG.MaxDistance = v
 end, 50, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
-
 U.PART_LABELS = { Head = "Head", Neck = "Neck", Chest = "Chest", Random = "Random" }
 U.PART_ORDER = { "Head", "Neck", "Chest", "Random" }
-
-U.partBtn = F.makeButton(U.pageAimbot, "Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head"), 12)
+U.partBtn = F.makeButton(U.pageAimbot, "Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head"), 5)
 U.partBtn.MouseButton1Click:Connect(function()
 	local idx = 1
 	for i, m in ipairs(U.PART_ORDER) do if m == CONFIG.AimPart then idx = i end end
@@ -4646,28 +4696,25 @@ U.partBtn.MouseButton1Click:Connect(function()
 	F.notify("Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head"))
 end)
 
-F.makeSection(U.pageAimbot, 13, "Behaviour")
-F.makeToggle(U.pageAimbot, 14, "Show FOV", function() return CONFIG.ShowFov end, function(v) CONFIG.ShowFov = v end)
-F.makeToggle(U.pageAimbot, 15, "Only in FOV", function() return CONFIG.SoloFOV end, function(v) CONFIG.SoloFOV = v end)
-F.makeToggle(U.pageAimbot, 16, "Ignore team", function() return CONFIG.TeamCheck end, function(v) CONFIG.TeamCheck = v end)
-F.makeToggle(U.pageAimbot, 17, "Ignore walls (target)", function() return CONFIG.AimIgnoreWalls end, function(v) CONFIG.AimIgnoreWalls = v end)
-F.makeToggle(U.pageAimbot, 18, "Aim at cursor", function() return CONFIG.AimAtMouse end, function(v) CONFIG.AimAtMouse = v end)
-F.makeToggle(U.pageAimbot, 19, "Sticky target", function() return CONFIG.Sticky end, function(v) CONFIG.Sticky = v end)
-
-F.makeSection(U.pageAimbot, 20, "Auto fire")
-F.makeToggle(U.pageAimbot, 21, "Auto fire (FOV + visible)", function() return CONFIG.AutoFire end, function(v)
+F.makeSection(U.pageAimbot, 6, "Behaviour", "R")
+F.makeToggle(U.pageAimbot, 7, "Show FOV", function() return CONFIG.ShowFov end, function(v) CONFIG.ShowFov = v end)
+F.makeToggle(U.pageAimbot, 8, "Only in FOV", function() return CONFIG.SoloFOV end, function(v) CONFIG.SoloFOV = v end)
+F.makeToggle(U.pageAimbot, 9, "Ignore team", function() return CONFIG.TeamCheck end, function(v) CONFIG.TeamCheck = v end)
+F.makeToggle(U.pageAimbot, 10, "Ignore walls (target)", function() return CONFIG.AimIgnoreWalls end, function(v) CONFIG.AimIgnoreWalls = v end)
+F.makeToggle(U.pageAimbot, 11, "Aim at cursor", function() return CONFIG.AimAtMouse end, function(v) CONFIG.AimAtMouse = v end)
+F.makeToggle(U.pageAimbot, 12, "Sticky target", function() return CONFIG.Sticky end, function(v) CONFIG.Sticky = v end)
+F.makeToggle(U.pageAimbot, 13, "Auto fire", function() return CONFIG.AutoFire end, function(v)
 	CONFIG.AutoFire = v
 	S.autoFireNext = 0
 end)
-F.makeToggle(U.pageAimbot, 22, "Auto fire: solo visibles", function() return CONFIG.AutoFireVisible end, function(v) CONFIG.AutoFireVisible = v end)
-U.autoDelaySlider = F.makeSlider(U.pageAimbot, 23, "Auto fire: cadencia", function() return CONFIG.AutoFireDelay end, function(v)
+F.makeToggle(U.pageAimbot, 14, "Auto fire: solo visibles", function() return CONFIG.AutoFireVisible end, function(v) CONFIG.AutoFireVisible = v end)
+U.autoDelaySlider = F.makeSlider(U.pageAimbot, 15, "Auto fire: cadencia", function() return CONFIG.AutoFireDelay end, function(v)
 	CONFIG.AutoFireDelay = v
 end, 0.05, 1, 0.01, function(v) return string.format("%.2fs", v) end)
-U.autoAlignSlider = F.makeSlider(U.pageAimbot, 24, "Auto fire: margen", function() return CONFIG.AutoFireAlign end, function(v)
+U.autoAlignSlider = F.makeSlider(U.pageAimbot, 16, "Auto fire: margen", function() return CONFIG.AutoFireAlign end, function(v)
 	CONFIG.AutoFireAlign = v
 end, 1, 20, 1, function(v) return tostring(math.floor(v + 0.5)) .. " deg" end)
-
-U.autoMethodBtn = F.makeButton(U.pageAimbot, "Auto fire: metodo " .. CONFIG.AutoFireMethod, 25, 14)
+U.autoMethodBtn = F.makeButton(U.pageAimbot, "Auto fire: " .. CONFIG.AutoFireMethod, 17)
 U.autoMethodBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.autoMethodBtn)
 S.FIRE_METHODS = { "Auto", "Click", "Activate", "Remote" }
@@ -4676,23 +4723,25 @@ U.autoMethodBtn.MouseButton1Click:Connect(function()
 	for i, m in ipairs(S.FIRE_METHODS) do if m == CONFIG.AutoFireMethod then idx = i end end
 	idx = idx % #S.FIRE_METHODS + 1
 	CONFIG.AutoFireMethod = S.FIRE_METHODS[idx]
-	U.autoMethodBtn.Text = "Auto fire: metodo " .. CONFIG.AutoFireMethod
+	U.autoMethodBtn.Text = "Auto fire: " .. CONFIG.AutoFireMethod
 	F.notify("Auto fire: " .. CONFIG.AutoFireMethod)
 end)
 
 -- ====== ESP ======
-F.makeSection(U.pageEsp, 0, "Draw")
-F.makeToggle(U.pageEsp, 1, "ESP box", function() return State.EspBox end, function(v) State.EspBox = v end)
-F.makeToggle(U.pageEsp, 2, "ESP line", function() return State.EspLine end, function(v) State.EspLine = v end)
-F.makeToggle(U.pageEsp, 3, "Skeleton", function() return State.EspSkeleton end, function(v) State.EspSkeleton = v end)
-F.makeToggle(U.pageEsp, 4, "Chams", function() return State.EspHighlight end, function(v) State.EspHighlight = v end)
-F.makeSection(U.pageEsp, 5, "Info")
-F.makeToggle(U.pageEsp, 6, "Player name", function() return State.EspName end, function(v) State.EspName = v end)
-F.makeToggle(U.pageEsp, 7, "Distance", function() return State.EspDist end, function(v) State.EspDist = v end)
-F.makeToggle(U.pageEsp, 8, "Health bar", function() return State.EspHealth end, function(v) State.EspHealth = v end)
-F.makeToggle(U.pageEsp, 9, "Enemy counter", function() return State.EspCount end, function(v) State.EspCount = v end)
-F.makeSection(U.pageEsp, 10, "Style")
-U.colorBtn = F.makeButton(U.pageEsp, "ESP color", 11)
+F.makeSection(U.pageEsp, 0, "Draw", "L")
+F.makeToggle(U.pageEsp, 1, "ESP master", function() return State.EspBox or State.EspName end, function(v)
+	State.EspBox = v
+	State.EspName = v
+	if U.espBoxToggle and U.toggleRender[U.espBoxToggle] then U.toggleRender[U.espBoxToggle](false) end
+	if U.espNameToggle and U.toggleRender[U.espNameToggle] then U.toggleRender[U.espNameToggle](false) end
+	F.updateCount()
+end)
+U.espBoxToggle = F.makeToggle(U.pageEsp, 2, "ESP box", function() return State.EspBox end, function(v) State.EspBox = v end)
+F.makeToggle(U.pageEsp, 3, "ESP line", function() return State.EspLine end, function(v) State.EspLine = v end)
+F.makeToggle(U.pageEsp, 4, "Skeleton", function() return State.EspSkeleton end, function(v) State.EspSkeleton = v end)
+F.makeToggle(U.pageEsp, 5, "Chams", function() return State.EspHighlight end, function(v) State.EspHighlight = v end)
+F.makeSection(U.pageEsp, 6, "Style", "L")
+U.colorBtn = F.makeButton(U.pageEsp, "ESP color", 7)
 F.regText(U.colorBtn)
 U.colorBtn.MouseButton1Click:Connect(function()
 	C.palIndex = C.palIndex % #C.palette + 1
@@ -4700,7 +4749,7 @@ U.colorBtn.MouseButton1Click:Connect(function()
 	F.spring(U.colorBtn, { TextColor3 = CONFIG.EspColor }, 0.4)
 	F.notify("ESP color changed")
 end)
-U.lineModeBtn = F.makeButton(U.pageEsp, "Line: " .. CONFIG.LineMode, 12)
+U.lineModeBtn = F.makeButton(U.pageEsp, "Line: " .. CONFIG.LineMode, 8)
 U.lineModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.lineModeBtn)
 U.lineModeBtn.MouseButton1Click:Connect(function()
@@ -4712,24 +4761,30 @@ U.lineModeBtn.MouseButton1Click:Connect(function()
 	U.lineModeBtn.Text = "Line: " .. CONFIG.LineMode
 	F.notify("Line: " .. CONFIG.LineMode)
 end)
-U.lineThickSlider = F.makeSlider(U.pageEsp, 13, "Line thickness", function() return CONFIG.LineThickness end, function(v)
+U.lineThickSlider = F.makeSlider(U.pageEsp, 9, "Line thickness", function() return CONFIG.LineThickness end, function(v)
 	CONFIG.LineThickness = v
 end, 1, 3, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageEsp, 14, "Visible color (red/green)", function() return CONFIG.EspVisColor end, function(v) CONFIG.EspVisColor = v end)
-F.makeSection(U.pageEsp, 15, "Filters")
-F.makeToggle(U.pageEsp, 16, "Ignore team", function() return CONFIG.EspTeamCheck end, function(v) CONFIG.EspTeamCheck = v end)
-F.makeToggle(U.pageEsp, 17, "ESP bots", function() return State.EspBots end, function(v) State.EspBots = v end)
-F.makeToggle(U.pageEsp, 18, "Counter: include bots", function() return State.CountBots end, function(v) State.CountBots = v end)
-U.countSizeSlider = F.makeSlider(U.pageEsp, 19, "Counter: size", function() return CONFIG.CountSize end, function(v)
+F.makeToggle(U.pageEsp, 10, "Visible color", function() return CONFIG.EspVisColor end, function(v) CONFIG.EspVisColor = v end)
+
+F.makeSection(U.pageEsp, 0, "Info", "R")
+U.espNameToggle = F.makeToggle(U.pageEsp, 1, "Player name", function() return State.EspName end, function(v) State.EspName = v end)
+F.makeToggle(U.pageEsp, 2, "Distance", function() return State.EspDist end, function(v) State.EspDist = v end)
+F.makeToggle(U.pageEsp, 3, "Health bar", function() return State.EspHealth end, function(v) State.EspHealth = v end)
+F.makeToggle(U.pageEsp, 4, "Enemy counter", function() return State.EspCount end, function(v) State.EspCount = v end)
+F.makeToggle(U.pageEsp, 5, "Counter: bots", function() return State.CountBots end, function(v) State.CountBots = v end)
+U.countSizeSlider = F.makeSlider(U.pageEsp, 6, "Counter: size", function() return CONFIG.CountSize end, function(v)
 	CONFIG.CountSize = v
 	if U.enemyLabel then U.enemyLabel.TextSize = v end
 end, 10, 45, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-U.espDistSlider = F.makeSlider(U.pageEsp, 20, "ESP distance", function() return CONFIG.EspDistance end, function(v)
+U.espDistSlider = F.makeSlider(U.pageEsp, 7, "ESP distance", function() return CONFIG.EspDistance end, function(v)
 	CONFIG.EspDistance = v
 end, 50, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageEsp, 21, "Roles (Murder/Sheriff)", function() return State.EspRoles end, function(v) State.EspRoles = v end)
-F.makeToggle(U.pageEsp, 22, "Role alert", function() return State.RoleNotify end, function(v) State.RoleNotify = v end)
-U.teamAttrBtn = F.makeToggle(U.pageEsp, 23, "Team: use attributes", function() return CONFIG.TeamAttr end, function(v)
+F.makeSection(U.pageEsp, 8, "Filters", "R")
+F.makeToggle(U.pageEsp, 9, "Ignore team", function() return CONFIG.EspTeamCheck end, function(v) CONFIG.EspTeamCheck = v end)
+F.makeToggle(U.pageEsp, 10, "ESP bots", function() return State.EspBots end, function(v) State.EspBots = v end)
+F.makeToggle(U.pageEsp, 11, "Roles (Murder/Sheriff)", function() return State.EspRoles end, function(v) State.EspRoles = v end)
+F.makeToggle(U.pageEsp, 12, "Role alert", function() return State.RoleNotify end, function(v) State.RoleNotify = v end)
+U.teamAttrBtn = F.makeToggle(U.pageEsp, 13, "Team: use attributes", function() return CONFIG.TeamAttr end, function(v)
 	CONFIG.TeamAttr = v
 	S.teamSrcCache = setmetatable({}, { __mode = "k" })
 	pcall(F.recomputeDisc)
@@ -4761,6 +4816,7 @@ end
 
 function F.refreshTeamPage()
 	if not U.pageTeam or type(F.makeButton) ~= "function" then return end
+	U.pageTeam.cur = U.pageTeam.left
 	if U.teamHdr then
 		local parts = {}
 		local m = F.teamSrcMap(LocalPlayer)
@@ -4826,7 +4882,7 @@ end)
 
 task.spawn(function()
 	while task.wait(0.5) do
-		if U.pageTeam and U.pageTeam.Visible then pcall(F.refreshTeamPage) end
+		if U.pageTeam and U.pageTeam.frame.Visible then pcall(F.refreshTeamPage) end
 	end
 end)
 
@@ -4846,7 +4902,7 @@ function F.teleportTo(player)
 end
 
 U.tpPanel = Instance.new("Frame")
-U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 250)
+U.tpPanel.Size = UDim2.fromOffset(L.MENU_W, 260)
 U.tpPanel.Position = UDim2.fromOffset(14, 14 + TOPBAR)
 U.tpPanel.Visible = false
 U.tpPanel.ZIndex = 30
@@ -4957,7 +5013,7 @@ F.bind(Players.PlayerAdded, function() if State.TpOpen then task.wait(0.5); F.re
 F.bind(Players.PlayerRemoving, function() if State.TpOpen then task.wait(0.3); F.refreshTP() end end)
 
 -- ====== MISC ======
-F.makeSection(U.pageMisc, 0, "Movement")
+F.makeSection(U.pageMisc, 0, "Movement", "L")
 F.makeToggle(U.pageMisc, 1, "Speed", function() return State.Speed end, function(v)
 	State.Speed = v; F.applySpeed(v)
 end)
@@ -4981,7 +5037,7 @@ end)
 U.flySlider = F.makeSlider(U.pageMisc, 5, "Fly speed", function() return CONFIG.FlySpeed end, function(v)
 	CONFIG.FlySpeed = v
 end, 10, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageMisc, 6, "No clip (keep floor)", function() return State.NoClip end, function(v)
+F.makeToggle(U.pageMisc, 6, "No clip", function() return State.NoClip end, function(v)
 	State.NoClip = v
 	if not v then pcall(F.noclipRestore) end
 end)
@@ -4997,42 +5053,41 @@ U.spinSlider.row.Visible = State.Spin
 U.tpBtn = F.makeButton(U.pageMisc, "Teleport to player", 9)
 U.tpBtn.MouseButton1Click:Connect(function() F.setTPOpen(not State.TpOpen) end)
 
-F.makeSection(U.pageMisc, 10, "Magnet")
-F.makeToggle(U.pageMisc, 11, "Magnet", function() return CONFIG.Magnet end, function(v)
+F.makeSection(U.pageMisc, 0, "Magnet", "R")
+F.makeToggle(U.pageMisc, 1, "Magnet", function() return CONFIG.Magnet end, function(v)
 	CONFIG.Magnet = v
 	if U.magnetTypeBtn then U.magnetTypeBtn.Visible = v end
 	if U.magnetAlways then U.magnetAlways.Visible = v end
 	if U.magnetBotsBtn then U.magnetBotsBtn.Visible = v end
 	if U.magnetSoloArma then U.magnetSoloArma.Visible = v end
 end)
-U.magnetTypeBtn = F.makeButton(U.pageMisc, "Magnet type: " .. CONFIG.MagnetTipo, 12, 14)
+U.magnetTypeBtn = F.makeButton(U.pageMisc, "Type: " .. CONFIG.MagnetTipo, 2, 14)
 U.magnetTypeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.magnetTypeBtn)
 U.magnetTypeBtn.Visible = CONFIG.Magnet
 U.magnetTypeBtn.MouseButton1Click:Connect(function()
 	CONFIG.MagnetTipo = (CONFIG.MagnetTipo == "Camera") and "Enemies" or "Camera"
-	U.magnetTypeBtn.Text = "Magnet type: " .. CONFIG.MagnetTipo
+	U.magnetTypeBtn.Text = "Type: " .. CONFIG.MagnetTipo
 	F.notify("Magnet: " .. CONFIG.MagnetTipo)
 end)
-U.magnetAlways = F.makeToggle(U.pageMisc, 13, "Magnet always", function() return CONFIG.MagnetMode == "Always" end, function(v)
+U.magnetAlways = F.makeToggle(U.pageMisc, 3, "Magnet always", function() return CONFIG.MagnetMode == "Always" end, function(v)
 	CONFIG.MagnetMode = v and "Always" or "OnShoot"
 end)
 U.magnetAlways.Visible = CONFIG.Magnet
-U.magnetBotsBtn = F.makeToggle(U.pageMisc, 14, "Magnet: include bots", function() return CONFIG.MagnetBots end, function(v) CONFIG.MagnetBots = v end)
+U.magnetBotsBtn = F.makeToggle(U.pageMisc, 4, "Include bots", function() return CONFIG.MagnetBots end, function(v) CONFIG.MagnetBots = v end)
 U.magnetBotsBtn.Visible = CONFIG.Magnet
-U.magnetSoloArma = F.makeToggle(U.pageMisc, 15, "Magnet: only with weapon", function() return CONFIG.MagnetSoloArma end, function(v) CONFIG.MagnetSoloArma = v end)
+U.magnetSoloArma = F.makeToggle(U.pageMisc, 5, "Only with weapon", function() return CONFIG.MagnetSoloArma end, function(v) CONFIG.MagnetSoloArma = v end)
 U.magnetSoloArma.Visible = CONFIG.Magnet
-
-F.makeSection(U.pageMisc, 16, "Weapon")
-F.makeToggle(U.pageMisc, 17, "Fast fire", function() return State.FastFire end, function(v)
+F.makeSection(U.pageMisc, 6, "Weapon", "R")
+F.makeToggle(U.pageMisc, 7, "Fast fire", function() return State.FastFire end, function(v)
 	State.FastFire = v
 	pcall(F.scanWeapon)
 	if not v and not State.NoReload then pcall(F.restoreWeapon, "fire") end
 end)
-U.fireRateSlider = F.makeSlider(U.pageMisc, 18, "Fire rate", function() return CONFIG.FastFireRate end, function(v)
+U.fireRateSlider = F.makeSlider(U.pageMisc, 8, "Fire rate", function() return CONFIG.FastFireRate end, function(v)
 	CONFIG.FastFireRate = v
 end, 0.001, 0.5, 0.001, function(v) return string.format("%.3f", v) end)
-F.makeToggle(U.pageMisc, 19, "No reload (instant)", function() return State.NoReload end, function(v)
+F.makeToggle(U.pageMisc, 9, "No reload", function() return State.NoReload end, function(v)
 	State.NoReload = v
 	pcall(F.scanWeapon)
 	pcall(F.bindAnimator)
@@ -5042,17 +5097,17 @@ F.makeToggle(U.pageMisc, 19, "No reload (instant)", function() return State.NoRe
 		pcall(F.restoreWeapon, "ammo")
 	end
 end)
-U.reloadRateSlider = F.makeSlider(U.pageMisc, 20, "Reload time", function() return CONFIG.ReloadRate end, function(v)
+U.reloadRateSlider = F.makeSlider(U.pageMisc, 10, "Reload time", function() return CONFIG.ReloadRate end, function(v)
 	CONFIG.ReloadRate = v
 end, 0, 1, 0.01, function(v) return string.format("%.2f", v) end)
-U.maxAmmoSlider = F.makeSlider(U.pageMisc, 21, "Ammo (no reload)", function() return CONFIG.MaxAmmo end, function(v)
+U.maxAmmoSlider = F.makeSlider(U.pageMisc, 11, "Ammo", function() return CONFIG.MaxAmmo end, function(v)
 	CONFIG.MaxAmmo = v
 end, 1, 999, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageMisc, 22, "Force states (bools)", function() return CONFIG.ForceStates end, function(v)
+F.makeToggle(U.pageMisc, 12, "Force states", function() return CONFIG.ForceStates end, function(v)
 	CONFIG.ForceStates = v
 	pcall(F.scanWeapon)
 end)
-F.makeToggle(U.pageMisc, 23, "Hitbox expander", function() return State.Hitbox end, function(v)
+F.makeToggle(U.pageMisc, 13, "Hitbox expander", function() return State.Hitbox end, function(v)
 	State.Hitbox = v
 	if not v then pcall(F.hitboxRestore) end
 	if U.hitboxSlider then U.hitboxSlider.row.Visible = v end
@@ -5061,10 +5116,10 @@ F.makeToggle(U.pageMisc, 23, "Hitbox expander", function() return State.Hitbox e
 	if U.hitboxSelfBtn then U.hitboxSelfBtn.Visible = v end
 	if U.hitboxSoloBtn then U.hitboxSoloBtn.Visible = v end
 end)
-U.hitboxSlider = F.makeSlider(U.pageMisc, 24, "Hitbox x", function() return CONFIG.HitboxExpand end, function(v)
+U.hitboxSlider = F.makeSlider(U.pageMisc, 14, "Hitbox x", function() return CONFIG.HitboxExpand end, function(v)
 	CONFIG.HitboxExpand = v
 end, 1.2, 3, 0.05, function(v) return string.format("%.2fx", v) end)
-U.hitboxModeBtn = F.makeButton(U.pageMisc, "Hitbox: " .. CONFIG.HitboxMode, 25, 14)
+U.hitboxModeBtn = F.makeButton(U.pageMisc, "Hitbox: " .. CONFIG.HitboxMode, 15, 14)
 U.hitboxModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.hitboxModeBtn)
 U.hitboxModeBtn.MouseButton1Click:Connect(function()
@@ -5073,12 +5128,12 @@ U.hitboxModeBtn.MouseButton1Click:Connect(function()
 	U.hitboxModeBtn.Text = "Hitbox: " .. CONFIG.HitboxMode
 	F.notify("Hitbox: " .. CONFIG.HitboxMode)
 end)
-U.hitboxBotsBtn = F.makeToggle(U.pageMisc, 26, "Hitbox: include bots", function() return CONFIG.HitboxBots end, function(v) CONFIG.HitboxBots = v end)
-U.hitboxSelfBtn = F.makeToggle(U.pageMisc, 27, "Hitbox: include me", function() return CONFIG.HitboxSelf end, function(v)
+U.hitboxBotsBtn = F.makeToggle(U.pageMisc, 16, "Hitbox: bots", function() return CONFIG.HitboxBots end, function(v) CONFIG.HitboxBots = v end)
+U.hitboxSelfBtn = F.makeToggle(U.pageMisc, 17, "Hitbox: include me", function() return CONFIG.HitboxSelf end, function(v)
 	CONFIG.HitboxSelf = v
 	pcall(F.hitboxRestore)
 end)
-U.hitboxSoloBtn = F.makeToggle(U.pageMisc, 28, "Hitbox: enemies only", function() return CONFIG.HitboxSoloEnemigos end, function(v)
+U.hitboxSoloBtn = F.makeToggle(U.pageMisc, 18, "Hitbox: enemies", function() return CONFIG.HitboxSoloEnemigos end, function(v)
 	CONFIG.HitboxSoloEnemigos = v
 	pcall(F.hitboxRestore)
 end)
@@ -5088,35 +5143,35 @@ U.hitboxBotsBtn.Visible = State.Hitbox
 U.hitboxSelfBtn.Visible = State.Hitbox
 U.hitboxSoloBtn.Visible = State.Hitbox
 
-F.makeSection(U.pageMisc, 29, "Extras")
-F.makeToggle(U.pageMisc, 30, "Immortal", function() return State.Immortal end, function(v)
+F.makeSection(U.pageMisc, 19, "Extras", "R")
+F.makeToggle(U.pageMisc, 20, "Immortal", function() return State.Immortal end, function(v)
 	State.Immortal = v
 	if v then pcall(F.bindImmortal) else pcall(F.unbindImmortal) end
 end)
-U.hooksToggle = F.makeToggle(U.pageMisc, 31, "Hooks (silent)", function() return CONFIG.Hooks end, function(v)
+U.hooksToggle = F.makeToggle(U.pageMisc, 21, "Hooks (silent)", function() return CONFIG.Hooks end, function(v)
 	CONFIG.Hooks = v
 	if v then pcall(F.installSilentHooks) else pcall(F.removeSilentHooks) end
 end)
-F.makeToggle(U.pageMisc, 32, "Debug HUD", function() return CONFIG.Debug end, function(v) CONFIG.Debug = v end)
-F.makeToggle(U.pageMisc, 33, "Silent: only when shooting", function() return CONFIG.SilentSoloDisparo end, function(v) CONFIG.SilentSoloDisparo = v end)
-F.makeToggle(U.pageMisc, 34, "Silent: area", function() return CONFIG.SilentArea end, function(v) CONFIG.SilentArea = v end)
-F.makeToggle(U.pageMisc, 35, "Ignore walls (tiros)", function() return CONFIG.IgnoreWallsShots end, function(v)
+F.makeToggle(U.pageMisc, 22, "Debug HUD", function() return CONFIG.Debug end, function(v) CONFIG.Debug = v end)
+F.makeToggle(U.pageMisc, 23, "Silent: only shooting", function() return CONFIG.SilentSoloDisparo end, function(v) CONFIG.SilentSoloDisparo = v end)
+F.makeToggle(U.pageMisc, 24, "Silent: area", function() return CONFIG.SilentArea end, function(v) CONFIG.SilentArea = v end)
+F.makeToggle(U.pageMisc, 25, "Ignore walls (tiros)", function() return CONFIG.IgnoreWallsShots end, function(v)
 	CONFIG.IgnoreWallsShots = v
 	pcall(F.installSilentHooks)
 	if U.pierceShootBtn then U.pierceShootBtn.Visible = v end
 	if U.pierceMaxSlider then U.pierceMaxSlider.row.Visible = v end
 end)
-U.pierceShootBtn = F.makeToggle(U.pageMisc, 36, "Ignore walls: solo al disparar", function() return CONFIG.IgnoreWallsOnlyShoot end, function(v)
+U.pierceShootBtn = F.makeToggle(U.pageMisc, 26, "Walls: solo al disparar", function() return CONFIG.IgnoreWallsOnlyShoot end, function(v)
 	CONFIG.IgnoreWallsOnlyShoot = v
 end)
 U.pierceShootBtn.Visible = CONFIG.IgnoreWallsShots
-U.pierceMaxSlider = F.makeSlider(U.pageMisc, 37, "Ignore walls: capas max", function() return CONFIG.IgnoreWallsMax end, function(v)
+U.pierceMaxSlider = F.makeSlider(U.pageMisc, 27, "Walls: capas max", function() return CONFIG.IgnoreWallsMax end, function(v)
 	CONFIG.IgnoreWallsMax = v
 end, 2, 30, 1, function(v) return tostring(math.floor(v + 0.5)) end)
 U.pierceMaxSlider.row.Visible = CONFIG.IgnoreWallsShots
 
-F.makeSection(U.pageMisc, 38, "Crosshair")
-F.makeToggle(U.pageMisc, 39, "Crosshair", function() return State.Crosshair end, function(v)
+F.makeSection(U.pageMisc, 28, "Crosshair", "R")
+F.makeToggle(U.pageMisc, 29, "Crosshair", function() return State.Crosshair end, function(v)
 	State.Crosshair = v
 	S.crossPos = nil
 	if U.crossShiftBtn then U.crossShiftBtn.Visible = v end
@@ -5129,42 +5184,39 @@ F.makeToggle(U.pageMisc, 39, "Crosshair", function() return State.Crosshair end,
 	if U.crossSizeSlider then U.crossSizeSlider.row.Visible = v end
 	if U.crossColorBtn then U.crossColorBtn.Visible = v end
 end)
-U.crossShiftBtn = F.makeToggle(U.pageMisc, 40, "Enlazar shift lock del juego", function() return State.CrosshairShiftLock end, function(v)
+U.crossShiftBtn = F.makeToggle(U.pageMisc, 30, "Link shift lock", function() return State.CrosshairShiftLock end, function(v)
 	State.CrosshairShiftLock = v
 	if v then pcall(F.installSilentHooks) end
 end)
 U.crossShiftBtn.Visible = State.Crosshair
-U.crossShiftHint = F.makeLabelRow(U.pageMisc, 41, "Activa el shift lock del juego para enlazar")
-U.crossShiftHint.TextSize = 11
-U.crossShiftHint.Visible = State.Crosshair
-U.crossFollowBtn = F.makeToggle(U.pageMisc, 42, "Ir al target del FOV", function() return State.CrosshairFollow end, function(v)
+U.crossFollowBtn = F.makeToggle(U.pageMisc, 31, "Follow FOV target", function() return State.CrosshairFollow end, function(v)
 	State.CrosshairFollow = v
 	S.crossPos = nil
 end)
 U.crossFollowBtn.Visible = State.Crosshair
-U.crossLockBtn = F.makeToggle(U.pageMisc, 43, "Brillo al lockear", function() return CONFIG.CrosshairLockColor end, function(v)
+U.crossLockBtn = F.makeToggle(U.pageMisc, 32, "Glow on lock", function() return CONFIG.CrosshairLockColor end, function(v)
 	CONFIG.CrosshairLockColor = v
 end)
 U.crossLockBtn.Visible = State.Crosshair
-U.crossGlowBtn = F.makeToggle(U.pageMisc, 44, "Glow", function() return CONFIG.CrosshairGlow end, function(v)
+U.crossGlowBtn = F.makeToggle(U.pageMisc, 33, "Glow", function() return CONFIG.CrosshairGlow end, function(v)
 	CONFIG.CrosshairGlow = v
 	F.buildCrosshair()
 end)
 U.crossGlowBtn.Visible = State.Crosshair
-U.crossSpinBtn = F.makeToggle(U.pageMisc, 45, "Girar", function() return CONFIG.CrosshairSpin end, function(v)
+U.crossSpinBtn = F.makeToggle(U.pageMisc, 34, "Spin", function() return CONFIG.CrosshairSpin end, function(v)
 	CONFIG.CrosshairSpin = v
 end)
 U.crossSpinBtn.Visible = State.Crosshair
-U.crossSpinSlider = F.makeSlider(U.pageMisc, 46, "Velocidad giro", function() return CONFIG.CrosshairSpinSpeed end, function(v)
+U.crossSpinSlider = F.makeSlider(U.pageMisc, 35, "Spin speed", function() return CONFIG.CrosshairSpinSpeed end, function(v)
 	CONFIG.CrosshairSpinSpeed = v
 end, 0, 720, 5, function(v) return string.format("%d deg/s", math.floor(v + 0.5)) end)
 U.crossSpinSlider.row.Visible = State.Crosshair
-U.crossSizeSlider = F.makeSlider(U.pageMisc, 47, "Tamano", function() return CONFIG.CrosshairSize end, function(v)
+U.crossSizeSlider = F.makeSlider(U.pageMisc, 36, "Size", function() return CONFIG.CrosshairSize end, function(v)
 	CONFIG.CrosshairSize = v
 	F.buildCrosshair()
 end, 12, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
 U.crossSizeSlider.row.Visible = State.Crosshair
-U.crossColorBtn = F.makeButton(U.pageMisc, "Crosshair color", 48)
+U.crossColorBtn = F.makeButton(U.pageMisc, "Crosshair color", 37)
 U.crossColorBtn.MouseButton1Click:Connect(function()
 	C.palIndex = C.palIndex % #C.palette + 1
 	CONFIG.CrosshairColor = C.palette[C.palIndex]
@@ -5173,8 +5225,8 @@ U.crossColorBtn.MouseButton1Click:Connect(function()
 end)
 U.crossColorBtn.Visible = State.Crosshair
 
-F.makeSection(U.pageMisc, 49, "Rendimiento")
-U.optLevelBtn = F.makeButton(U.pageMisc, "Optimizer level: " .. CONFIG.OptLevel, 50)
+F.makeSection(U.pageMisc, 38, "Rendimiento", "R")
+U.optLevelBtn = F.makeButton(U.pageMisc, "Optimizer: " .. CONFIG.OptLevel, 39)
 U.optLevelBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.optLevelBtn)
 U.optLevelBtn.MouseButton1Click:Connect(function()
@@ -5182,23 +5234,23 @@ U.optLevelBtn.MouseButton1Click:Connect(function()
 	for i, m in ipairs(S.OPT_LEVELS) do if m == CONFIG.OptLevel then idx = i end end
 	idx = idx % #S.OPT_LEVELS + 1
 	CONFIG.OptLevel = S.OPT_LEVELS[idx]
-	U.optLevelBtn.Text = "Optimizer level: " .. CONFIG.OptLevel
+	U.optLevelBtn.Text = "Optimizer: " .. CONFIG.OptLevel
 	if S.opt.on then
 		pcall(F.optimizerOff)
 		pcall(F.optimizerOn)
 		F.notify("Optimizer: " .. CONFIG.OptLevel)
 	else
-		F.notify("Level: " .. CONFIG.OptLevel .. " (applies when enabled)")
+		F.notify("Level: " .. CONFIG.OptLevel)
 	end
 end)
-U.optSmallBtn = F.makeToggle(U.pageMisc, 51, "Optimizer: hide small parts", function() return CONFIG.OptHideSmall end, function(v)
+U.optSmallBtn = F.makeToggle(U.pageMisc, 40, "Hide small parts", function() return CONFIG.OptHideSmall end, function(v)
 	CONFIG.OptHideSmall = v
 	if S.opt.on then
 		pcall(F.optimizerOff)
 		pcall(F.optimizerOn)
 	end
 end)
-U.optFogSlider = F.makeSlider(U.pageMisc, 52, "Opt. render distance", function() return CONFIG.OptFogEnd end, function(v)
+U.optFogSlider = F.makeSlider(U.pageMisc, 41, "Render distance", function() return CONFIG.OptFogEnd end, function(v)
 	CONFIG.OptFogEnd = v
 	if S.opt.on then
 		pcall(function() Lighting.FogEnd = v end)
@@ -5208,27 +5260,27 @@ U.optFogSlider = F.makeSlider(U.pageMisc, 52, "Opt. render distance", function()
 		end
 	end
 end, 100, 2000, 50, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageMisc, 53, "Optimizer (low graphics)", function() return State.Optimizer end, function(v)
+F.makeToggle(U.pageMisc, 42, "Optimizer", function() return State.Optimizer end, function(v)
 	State.Optimizer = v
 	if v then pcall(F.optimizerOn) else pcall(F.optimizerOff) end
 end)
-F.makeToggle(U.pageMisc, 54, "Night sky", function() return State.NightSky end, function(v)
+F.makeToggle(U.pageMisc, 43, "Night sky", function() return State.NightSky end, function(v)
 	State.NightSky = v
 	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = v end
 	if v then pcall(F.nightOn) else pcall(F.nightOff) end
 end)
-U.nightDarkenBtn = F.makeToggle(U.pageMisc, 55, "Night sky: darken map", function() return CONFIG.NightDarken end, function(v)
+U.nightDarkenBtn = F.makeToggle(U.pageMisc, 44, "Night: darken map", function() return CONFIG.NightDarken end, function(v)
 	CONFIG.NightDarken = v
 	pcall(F.nightLightApply)
 end)
 U.nightDarkenBtn.Visible = State.NightSky
-F.makeToggle(U.pageMisc, 56, "Unlock FPS (120)", function() return State.FpsUnlock end, function(v)
+F.makeToggle(U.pageMisc, 45, "Unlock FPS (120)", function() return State.FpsUnlock end, function(v)
 	State.FpsUnlock = v
 	if v then pcall(F.fpsUnlockOn) else pcall(F.fpsUnlockOff) end
 end)
 
 -- ====== CONFIG ======
-F.makeSection(U.pageConfig, 0, "Interfaz")
+F.makeSection(U.pageConfig, 0, "Interfaz", "L")
 U.accentBtn = F.makeButton(U.pageConfig, "Menu color", 1)
 F.regText(U.accentBtn)
 U.accentBtn.MouseButton1Click:Connect(function()
@@ -5249,39 +5301,39 @@ F.makeToggle(U.pageConfig, 6, "Stream button", function() return CONFIG.StreamSh
 	CONFIG.StreamShowBtn = v
 	U.streamPeek.Visible = CONFIG.StreamMode and (IS_MOBILE or CONFIG.StreamShowBtn)
 end)
-F.makeToggle(U.pageConfig, 7, "Stream: keep menu visible", function() return CONFIG.StreamOnlyCheats end, function(v)
+F.makeToggle(U.pageConfig, 7, "Stream: keep menu", function() return CONFIG.StreamOnlyCheats end, function(v)
 	CONFIG.StreamOnlyCheats = v
 	pcall(F.applyStreamVis)
 end)
-F.makeSection(U.pageConfig, 8, "Bypass")
-F.makeToggle(U.pageConfig, 9, "Bypass (sin huella de GUI)", function() return CONFIG.Bypass end, function(v)
+F.makeSection(U.pageConfig, 0, "Bypass", "R")
+F.makeToggle(U.pageConfig, 1, "Bypass (sin huella)", function() return CONFIG.Bypass end, function(v)
 	CONFIG.Bypass = v
 	if v then pcall(F.stealthScrub) end
 end)
-F.makeToggle(U.pageConfig, 10, "Bypass: DisplayOrder aleatorio", function() return CONFIG.BypassOrder end, function(v)
+F.makeToggle(U.pageConfig, 2, "Bypass: DisplayOrder", function() return CONFIG.BypassOrder end, function(v)
 	CONFIG.BypassOrder = v
 	if v then pcall(F.rerollOrder) end
 end)
-F.makeToggle(U.pageConfig, 11, "Bypass: desenganchar hooks", function() return CONFIG.BypassUnhook end, function(v)
+F.makeToggle(U.pageConfig, 3, "Bypass: unhook idle", function() return CONFIG.BypassUnhook end, function(v)
 	CONFIG.BypassUnhook = v
 	if not v then pcall(F.installSilentHooks) end
 end)
-F.makeToggle(U.pageConfig, 12, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
-F.makeToggle(U.pageConfig, 13, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
-F.makeSection(U.pageConfig, 14, "Ajustes")
-U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 15)
+F.makeToggle(U.pageConfig, 4, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
+F.makeToggle(U.pageConfig, 5, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
+F.makeSection(U.pageConfig, 6, "Ajustes", "R")
+U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 7)
 U.saveBtn.MouseButton1Click:Connect(function() F.saveConfig() end)
-U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 16)
+U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 8)
 U.loadBtn.MouseButton1Click:Connect(function() F.loadConfig(false) end)
-U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 17)
+U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 9)
 U.recenterBtn.MouseButton1Click:Connect(function()
 	S.menuBase = Vector2.new(14, 14 + TOPBAR)
 	F.applyMenuTransform()
 	F.notify("Menu centered")
 end)
-F.makeLabelRow(U.pageConfig, 18, "Stealth mode: " .. (CONFIG.Stealth and "ON" or "OFF"))
-F.makeLabelRow(U.pageConfig, 19, "GUI: " .. guiName)
-U.closeMenuBtn = F.makeButton(U.pageConfig, "Close script", 20)
+F.makeLabelRow(U.pageConfig, 10, "Stealth: " .. (CONFIG.Stealth and "ON" or "OFF"))
+F.makeLabelRow(U.pageConfig, 11, "GUI: " .. guiName)
+U.closeMenuBtn = F.makeButton(U.pageConfig, "Close script", 12)
 U.closeMenuBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.closeMenuBtn)
 U.closeMenuBtn.MouseButton1Click:Connect(function() F.closeScript() end)
@@ -5309,10 +5361,10 @@ function F.refreshUI()
 	pcall(F.refreshModeUI)
 	if U.partBtn then U.partBtn.Text = "Part: " .. (U.PART_LABELS[CONFIG.AimPart] or "Head") end
 	if U.lineModeBtn then U.lineModeBtn.Text = "Line: " .. CONFIG.LineMode end
-	if U.autoMethodBtn then U.autoMethodBtn.Text = "Auto fire: metodo " .. CONFIG.AutoFireMethod end
+	if U.autoMethodBtn then U.autoMethodBtn.Text = "Auto fire: " .. CONFIG.AutoFireMethod end
 	if U.spinSlider then U.spinSlider.row.Visible = State.Spin end
 	if U.magnetTypeBtn then
-		U.magnetTypeBtn.Text = "Magnet type: " .. CONFIG.MagnetTipo
+		U.magnetTypeBtn.Text = "Type: " .. CONFIG.MagnetTipo
 		U.magnetTypeBtn.Visible = CONFIG.Magnet
 	end
 	if U.magnetAlways then U.magnetAlways.Visible = CONFIG.Magnet end
@@ -5326,7 +5378,7 @@ function F.refreshUI()
 	if U.hitboxBotsBtn then U.hitboxBotsBtn.Visible = State.Hitbox end
 	if U.hitboxSelfBtn then U.hitboxSelfBtn.Visible = State.Hitbox end
 	if U.hitboxSoloBtn then U.hitboxSoloBtn.Visible = State.Hitbox end
-	if U.optLevelBtn then U.optLevelBtn.Text = "Optimizer level: " .. CONFIG.OptLevel end
+	if U.optLevelBtn then U.optLevelBtn.Text = "Optimizer: " .. CONFIG.OptLevel end
 	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = State.NightSky end
 	if U.aimSpeedSlider and U.aimSpeedSlider.label then
 		if F.isMaxSpeed() then
@@ -5337,7 +5389,6 @@ function F.refreshUI()
 	end
 	if U.crosshair then U.crosshair.Visible = State.Crosshair end
 	if U.crossShiftBtn then U.crossShiftBtn.Visible = State.Crosshair end
-	if U.crossShiftHint then U.crossShiftHint.Visible = State.Crosshair end
 	if U.crossFollowBtn then U.crossFollowBtn.Visible = State.Crosshair end
 	if U.crossLockBtn then U.crossLockBtn.Visible = State.Crosshair end
 	if U.crossGlowBtn then U.crossGlowBtn.Visible = State.Crosshair end
@@ -5487,26 +5538,24 @@ function F.loadConfig(quiet)
 	return true
 end
 
--- botón flotante
+-- botón flotante: círculo negro con F
 U.openBtn = Instance.new("TextButton")
-U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 48 or 40, IS_MOBILE and 48 or 40)
-U.openBtn.Position = UDim2.fromOffset(14, 14 + TOPBAR)
-U.openBtn.BackgroundColor3 = C.BG
-U.openBtn.BackgroundTransparency = 0.12
+U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 54 or 48, IS_MOBILE and 54 or 48)
+U.openBtn.Position = UDim2.fromOffset(16, 16 + TOPBAR)
+U.openBtn.BackgroundColor3 = Color3.fromRGB(6, 6, 8)
+U.openBtn.BackgroundTransparency = 0.02
 U.openBtn.BorderSizePixel = 0
 U.openBtn.Font = Enum.Font.GothamBold
-U.openBtn.TextSize = IS_MOBILE and 15 or 12
-U.openBtn.TextColor3 = C.ACCENT
-U.openBtn.Text = "FK"
+U.openBtn.TextSize = IS_MOBILE and 22 or 20
+U.openBtn.TextColor3 = C.WHITE
+U.openBtn.Text = "F"
 U.openBtn.Visible = false
 U.openBtn.AutoButtonColor = false
 U.openBtn.ZIndex = 20
 U.openBtn.Parent = root
-F.rounded(U.openBtn, 12)
-local obStroke = F.rim(U.openBtn, C.ACCENT, 0.5)
+F.rounded(U.openBtn, 9999)
+local obStroke = F.rim(U.openBtn, Color3.fromRGB(70, 70, 78), 0.2)
 F.pressFx(U.openBtn)
-F.regText(U.openBtn)
-F.regStroke(obStroke)
 U.openScale = Instance.new("UIScale")
 U.openScale.Scale = 1
 U.openScale.Parent = U.openBtn
@@ -5659,11 +5708,11 @@ function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-	local baseW = IS_MOBILE and math.min(vp.X * 0.84, 330) or math.min(vp.X * 0.34, 420)
-	local scale = math.clamp(baseW / L.MENU_W, 0.60, 1.12)
+	local baseW = IS_MOBILE and math.min(vp.X * 0.94, 400) or math.min(vp.X * 0.46, 620)
+	local scale = math.clamp(baseW / L.MENU_W, 0.55, 1.15)
 	U.uiScale.Scale = scale
 	U.tpScale.Scale = scale
-	local avail = (vp.Y * (IS_MOBILE and 0.56 or 0.86)) / scale
+	local avail = (vp.Y * (IS_MOBILE and 0.58 or 0.88)) / scale
 	local rows = math.floor((avail - (L.TOPBAR_H + L.TITLE_H)) / L.BTN_H)
 	rows = math.clamp(rows, 3, 10)
 	if rows ~= L.ROWS then
@@ -5704,7 +5753,7 @@ function F.setMenuOpen(open)
 		task.delay(0.14, function()
 			if not State.MenuOpen then return end
 			U.openBtn.Visible = false
-			U.openBtn.BackgroundTransparency = 0.12
+			U.openBtn.BackgroundTransparency = 0.02
 			U.openBtn.TextTransparency = 0
 			U.openScale.Scale = 1
 		end)
@@ -5731,7 +5780,7 @@ function F.setMenuOpen(open)
 			U.openBtn.BackgroundTransparency = 1
 			U.openBtn.TextTransparency = 1
 			U.openScale.Scale = 0.5
-			F.spring(U.openBtn, { BackgroundTransparency = 0.12, TextTransparency = 0 }, 0.55)
+			F.spring(U.openBtn, { BackgroundTransparency = 0.02, TextTransparency = 0 }, 0.55)
 			F.spring(U.openScale, { Scale = 1 }, 0.55)
 		end)
 	end
@@ -5755,6 +5804,7 @@ U.openBtn.MouseButton1Click:Connect(function()
 	F.setMenuOpen(true)
 end)
 U.closeBtn.MouseButton1Click:Connect(function() F.setMenuOpen(false) end)
+redDot.MouseButton1Click:Connect(function() F.setMenuOpen(false) end)
 yellowDot.MouseButton1Click:Connect(function() F.setStreamMode(not CONFIG.StreamMode) end)
 greenDot.MouseButton1Click:Connect(function()
 	S.menuBase = Vector2.new(14, 14 + TOPBAR)
