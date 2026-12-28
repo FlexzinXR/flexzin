@@ -1,13 +1,14 @@
--- Flexzin v46 -- mode selector siempre visible, textos en ingles, magnet en Misc
 local ok, err = xpcall(function()
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace        = game:GetService("Workspace")
+local Lighting         = game:GetService("Lighting")
 local GuiService       = game:GetService("GuiService")
 local TweenService     = game:GetService("TweenService")
 local HttpService      = game:GetService("HttpService")
+local CollectionService = game:GetService("CollectionService")
 
 local LocalPlayer = Players.LocalPlayer
 local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -28,6 +29,17 @@ if ENV.FlexzinUnload then pcall(ENV.FlexzinUnload) end
 local CONNS = {}
 local F, U, S, T, C, L = {}, {}, {}, {}, {}, {}
 
+-- UserGameSettings (via UserSettings, con fallback)
+local UGS_CACHE = nil
+local function getUGS()
+	if UGS_CACHE then return UGS_CACHE end
+	local o1, s1 = pcall(function() return UserSettings():GetService("UserGameSettings") end)
+	if o1 and s1 then UGS_CACHE = s1; return UGS_CACHE end
+	local o2, s2 = pcall(function() return game:GetService("UserGameSettings") end)
+	if o2 and s2 then UGS_CACHE = s2; return UGS_CACHE end
+	return nil
+end
+
 function F.bind(sig, fn)
 	local c = sig:Connect(fn)
 	CONNS[#CONNS + 1] = c
@@ -35,17 +47,28 @@ function F.bind(sig, fn)
 end
 
 function F.tween(obj, props, time, style, dir)
-	local ti = TweenInfo.new(time or 0.15, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out)
+	local ti = TweenInfo.new(time or 0.15, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out)
 	local t = TweenService:Create(obj, ti, props)
 	t:Play()
 	return t
 end
 
-function F.spring(obj, props, time, style)
-	local ti = TweenInfo.new(time or 0.42, style or Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+function F.spring(obj, props, time, style, dir)
+	local ti = TweenInfo.new(time or 0.45, style or Enum.EasingStyle.Back, dir or Enum.EasingDirection.Out)
 	local t = TweenService:Create(obj, ti, props)
 	t:Play()
 	return t
+end
+
+function F.easeOutBack(t, s)
+	s = s or 1.9
+	local t1 = t - 1
+	return 1 + (s + 1) * t1 * t1 * t1 + s * t1 * t1
+end
+
+function F.easeInBack(t, s)
+	s = s or 1.6
+	return t * t * ((s + 1) * t - s)
 end
 
 function F.rounded(obj, r)
@@ -97,10 +120,16 @@ function F.pressFx(btn)
 	sc.Scale = 1
 	sc.Parent = btn
 	local function down()
-		F.tween(sc, { Scale = 0.95 }, 0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		F.tween(sc, { Scale = 0.93 }, 0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		if btn.BackgroundTransparency < 1 then
+			btn:SetAttribute("_bgBase", btn.BackgroundTransparency)
+			F.tween(btn, { BackgroundTransparency = math.max(0, btn.BackgroundTransparency - 0.08) }, 0.09)
+		end
 	end
 	local function up()
-		F.spring(sc, { Scale = 1 }, 0.42)
+		F.spring(sc, { Scale = 1 }, 0.5)
+		local base = btn:GetAttribute("_bgBase")
+		if base then F.tween(btn, { BackgroundTransparency = base }, 0.16) end
 	end
 	btn.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1
@@ -135,6 +164,7 @@ C.RED      = Color3.fromRGB(255, 32, 52)
 C.WHITE    = Color3.fromRGB(255, 255, 255)
 C.VIS      = Color3.fromRGB(0, 255, 90)
 C.NOVIS    = Color3.fromRGB(255, 20, 48)
+C.CROSS    = Color3.fromRGB(176, 46, 255)
 C.ROLE_MURDER = Color3.fromRGB(255, 25, 45)
 C.ROLE_SHERIF = Color3.fromRGB(0, 255, 100)
 C.palette  = {
@@ -154,6 +184,7 @@ local CONFIG = {
 	FOV = IS_MOBILE and 250 or 160,
 	FOVMin = 0, FOVMax = 360,
 	AimSpeed = IS_MOBILE and 90 or 140,
+	AimSpeedMax = 300,
 	AimPart = "Head",
 	Mode = "Vectored",
 	AimMode = "Automatic",
@@ -164,11 +195,13 @@ local CONFIG = {
 	SoloFOV = true,
 	Sticky = true,
 	StickyTime = 0.4,
+	CountSize = 24,
 	TeamCheck = false,
 	TeamAttr = true,
 	EspTeamCheck = false,
 	EspVisColor = true,
 	WallCheck = true,
+	AimIgnoreWalls = false,
 	AimAtMouse = false,
 	Magnet = false,
 	MagnetMode = "OnShoot",
@@ -200,10 +233,32 @@ local CONFIG = {
 	ReloadRate = 0.05,
 	MaxAmmo = 200,
 	ForceStates = false,
+	OptFogEnd = 600,
+	OptLevel = "Medium",
+	OptHideSmall = true,
+	NightStars = 3000,
+	NightDarken = false,
 	Debug = false,
 	StreamMode = false,
 	StreamShowBtn = false,
+	StreamOnlyCheats = false,
 	StreamKey = Enum.KeyCode.RightControl,
+
+	-- CROSSHAIR
+	CrosshairSpin = true,
+	CrosshairSpinSpeed = 90,
+	CrosshairSize = 26,
+	CrosshairThickness = 2,
+	CrosshairGap = 6,
+	CrosshairColor = Color3.fromRGB(176, 46, 255),
+	CrosshairLockColor = true,
+	CrosshairGlow = true,
+	CrosshairShiftLock = false,
+
+	-- IGNORE WALLS (balas atraviesan)
+	IgnoreWallsShots = false,
+	IgnoreWallsOnlyShoot = false,
+	IgnoreWallsMax = 12,
 }
 
 local State = {
@@ -212,11 +267,15 @@ local State = {
 	EspBox = false, EspName = false, EspHealth = false, EspLine = false,
 	EspHighlight = false, EspSkeleton = false, EspBots = false, EspCount = false,
 	EspRoles = false, RoleNotify = false,
+	EspDist = false,
 	CountBots = false,
 	Speed = false, Fly = false, FastFire = false, NoReload = false,
 	NoClip = false, Spin = false, Immortal = false, ShowFps = false, Notifs = false,
-	Hitbox = false,
+	Hitbox = false, Optimizer = false, NightSky = false, FpsUnlock = false,
 	MenuOpen = true, TpOpen = false,
+	Crosshair = false,
+	CrosshairFollow = true,
+	CrosshairShiftLock = false,
 }
 
 S.NECK = { "UpperTorso", "Torso", "Chest", "Spine", "HumanoidRootPart" }
@@ -231,28 +290,42 @@ S.SKEL_R6 = {
 	{"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},
 	{"Torso","Left Leg"},{"Torso","Right Leg"},
 }
-S.BODY_PARTS = {
-	Head = true, UpperTorso = true, LowerTorso = true, Torso = true,
-	LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
-	RightUpperArm = true, RightLowerArm = true, RightHand = true,
-	LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
-	RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
-}
 
-S.TEAM_ATTRS = {
-	"Team","team","TEAM","TeamName","teamName","Faction","faction",
-	"Side","side","Group","group","Role","role","TeamID","teamID",
+S.TEAM_ATTRS_STRONG = {
+	"Team", "team", "TEAM", "TeamName", "teamName", "TeamID", "teamID", "TeamId", "teamId",
+	"Faction", "faction", "Side", "side", "Group", "group", "Squad", "squad",
+	"Equipo", "equipo", "Bando", "bando", "TeamIndex", "teamIndex", "TeamNum", "teamNum",
 }
+S.TEAM_ATTRS_WEAK = { "Role", "role", "ROLE", "roleName", "Class", "class" }
+S.TEAM_CHILD_NAMES = {
+	"team", "teamname", "teamid", "team_id", "faction", "side", "group", "squad",
+	"equipo", "bando",
+}
+S.TEAM_FOLDERS = {
+	"leaderstats", "stats", "playerdata", "data", "values", "info",
+	"playerstats", "playerinfo", "profile", "teams", "team",
+}
+S.TEAM_TAG_WORDS = { "team", "faction", "side", "group", "equipo", "bando", "squad" }
 S.TEAM_BAD = {
 	player = true, default = true, none = true, user = true, normal = true,
-	jugador = true, free = true, guest = true, ["0"] = true, ["-1"] = true,
+	jugador = true, free = true, guest = true, neutral = true, unknown = true,
+	humanoid = true, character = true, model = true, base = true,
+	["0"] = true, ["-1"] = true, ["nil"] = true, ["n/a"] = true,
 }
-S.myTeamKey, S.myTeamT = nil, 0
 
-S.hitboxList = {}
-S.hitboxTimer = 0
+S.TEAM_SRC_ORDER = { "team", "strong", "child", "tag", "color", "weak" }
+S.TEAM_SRC_LABEL = {
+	team = "Team", strong = "attribute", child = "child", tag = "tag", color = "color", weak = "role",
+}
+
+S.teamSrcCache = setmetatable({}, { __mode = "k" })
+S.teamOverride = setmetatable({}, { __mode = "k" })
+S.disc = {}
+
+S.charPartsCache = setmetatable({}, { __mode = "k" })
+S.bonesCache     = setmetatable({}, { __mode = "k" })
+
 S.hbT = 0
-
 S.fireUntil = 0
 S.touchHeld = 0
 S.touchKeys = {}
@@ -263,7 +336,7 @@ S.aimPos = nil
 S.magnetFire = false
 S.magnetHoldUntil = 0
 S.skipRedirect = false
-S.stickyChar, S.stickyUntil = nil, 0
+S.stickyChar, S.stickyUntil = nil, nil
 S.dbgTargets, S.dbgInFov = 0, 0
 S.dbgEsp = 0
 S.flyUp, S.flyDown = false, false
@@ -276,22 +349,38 @@ S.mouseProxy = nil
 S.mouseMetaHooked = false
 S.mouseOldIndex = nil
 S.stepErrShown = false
-S.spinGyro, S.spinHum, S.spinAngle = nil, nil, 0
+S.spinAlign, S.spinGyro, S.spinAtt, S.spinHum, S.spinAngle = nil, nil, nil, nil, 0
 S.animBound = nil
+S.closing = false
+S.espSkip = 0
+S.filterT = {}
+
+S.crossPos = nil
+S.curTarget = nil
+S.shiftLockOn = false
+
+S.pierceDepth = 0
+S.losInside = false
 
 S.RANDOM_PARTS = { "Head", "Neck", "Chest", "Foot", "Arm" }
 S.randPick, S.randChar, S.randT = nil, nil, 0
 
+local botCache = {}
+
 T.cachedPing, T.pingTimer, T.calTimer, T.botTimer, T.roleTimer = 0, 0, 0, 0, 0
+T.teamDiscTimer = 0
 T.weaponScan = 0
 T.hookRetry = 0
 T.toolScan = 0
+T.optScan = 0
+T.optDrain = 0
+T.nightScan = 0
+T.fpsRe = 0
 T.fps, T.fpsFrames, T.fpsAccum = 60, 0, 0
 T.lastVp = Vector2.new()
 T.heldKind, T.heldToolCache, T.heldKindT = nil, nil, 0
 T.dt = 1 / 60
 
--- HELPERS
 function F.getGuiParent()
 	if typeof(gethui) == "function" then
 		local o, hui = pcall(gethui)
@@ -299,10 +388,6 @@ function F.getGuiParent()
 	end
 	if typeof(get_hidden_gui) == "function" then
 		local o, hui = pcall(get_hidden_gui)
-		if o and hui then return hui end
-	end
-	if typeof(get_hui) == "function" then
-		local o, hui = pcall(get_hui)
 		if o and hui then return hui end
 	end
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -447,8 +532,13 @@ function F.getMagnetFov()
 	return CONFIG.FOV * (CONFIG.MagnetFovMul or 1)
 end
 
+function F.isMaxSpeed()
+	return (CONFIG.AimSpeed or 0) >= (CONFIG.AimSpeedMax or 300) - 0.001
+end
+
 function F.speedAlpha(dt)
-	local k = math.clamp((CONFIG.AimSpeed or 120) / 300, 0.01, 1)
+	if F.isMaxSpeed() then return 1 end
+	local k = math.clamp((CONFIG.AimSpeed or 120) / (CONFIG.AimSpeedMax or 300), 0.01, 1)
 	if k >= 0.999 then return 1 end
 	return 1 - (1 - k) ^ math.clamp((dt or 1 / 60) * 60, 0.0001, 4)
 end
@@ -461,7 +551,7 @@ function F.isFiring()
 		if o and v then return true end
 	else
 		for _, k in pairs(S.touchKeys) do
-			if not k.moved then return true end
+			if not k.moved and not k.gp then return true end
 		end
 	end
 	if (S.fireUntil or 0) > os.clock() then return true end
@@ -475,7 +565,6 @@ function F.bindToolFire(tool)
 	F.bind(tool.Activated, function()
 		S.fireUntil = os.clock() + 0.3
 	end)
-
 	local function watch(v)
 		if not (v:IsA("NumberValue") or v:IsA("IntValue")) then return end
 		if F.kindOf(v.Name) ~= "ammo" then return end
@@ -501,11 +590,11 @@ function F.scanToolsFire()
 	end
 end
 
-F.bind(UserInputService.InputBegan, function(input)
+F.bind(UserInputService.InputBegan, function(input, gameProcessed)
 	if input.UserInputType ~= Enum.UserInputType.Touch then return end
 	S.touchHeld = (S.touchHeld or 0) + 1
 	if IS_MOBILE and input.Position.X > (SCREEN_SIZE.X * 0.35) then
-		S.touchKeys[input] = { pos = input.Position, moved = false }
+		S.touchKeys[input] = { pos = input.Position, moved = false, gp = gameProcessed }
 	end
 end)
 
@@ -529,10 +618,13 @@ rayParams.FilterType = EXCLUDE
 rayParams.IgnoreWater = true
 
 function F.updateFilter()
-	local l = {}
+	local l = S.filterT
+	l[1] = nil
+	l[2] = nil
+	local n = 0
 	local c = F.getCam()
-	if c then l[#l + 1] = c end
-	if LocalPlayer.Character then l[#l + 1] = LocalPlayer.Character end
+	if c then n += 1; l[n] = c end
+	if LocalPlayer.Character then n += 1; l[n] = LocalPlayer.Character end
 	rayParams.FilterDescendantsInstances = l
 end
 F.updateFilter()
@@ -559,27 +651,22 @@ function F.setLine(frame, from, to, thickness)
 	thickness = math.max(1, math.floor((thickness or 2) + 0.5))
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
 	frame.BorderSizePixel = 0
-
 	local delta = to - from
 	local len = delta.Magnitude
-
 	local maxLen = math.max(SCREEN_SIZE.X, SCREEN_SIZE.Y) * 3
 	if len > maxLen then
 		delta = delta.Unit * maxLen
 		len = maxLen
 	end
-
 	local mid = from + delta * 0.5
 	local mx = math.floor(mid.X + 0.5)
 	local my = math.floor(mid.Y + 0.5)
-
 	if len < 1 then
 		frame.Size = UDim2.fromOffset(thickness, thickness)
 		frame.Position = UDim2.fromOffset(mx, my)
 		frame.Rotation = 0
 		return
 	end
-
 	local angle = math.deg(ATAN2(delta.Y, delta.X))
 	angle = math.floor(angle * 10 + 0.5) / 10
 	frame.Rotation = angle
@@ -604,6 +691,51 @@ function F.getRoot(char)
 	return char:FindFirstChild("HumanoidRootPart") or (hum and hum.RootPart) or char.PrimaryPart
 end
 
+function F.findPart(char, names)
+	for _, n in ipairs(names) do
+		local p = char:FindFirstChild(n)
+		if p and p:IsA("BasePart") then return p end
+	end
+	return nil
+end
+
+function F.autoSkeleton(char)
+	local torso = F.findPart(char, {
+		"UpperTorso", "Torso", "Chest", "LowerTorso",
+		"Trunk", "Body", "Spine", "Spine1", "Spine2", "Hips", "Pelvis",
+	})
+	if not torso then return nil end
+	local out = {}
+	local function add(a, b)
+		if a and b and a ~= b and a.Parent and b.Parent then out[#out + 1] = { a, b } end
+	end
+	local head = F.findPart(char, { "Head", "head", "Skull" })
+	add(head, torso)
+	local function chain(side, other)
+		local up = F.findPart(char, {
+			side .. "UpperArm", side .. " Arm", side .. "Arm",
+			side .. "Shoulder", side .. "UpperArm_" .. side,
+		})
+		local lo = F.findPart(char, { side .. "LowerArm", side .. "Forearm", side .. "LowerArm_" .. side })
+		local hd = F.findPart(char, { side .. "Hand", side .. " Hand", side .. "Hand_" .. side })
+		add(torso, up); add(up, lo); add(lo, hd)
+		local ul = F.findPart(char, {
+			side .. "UpperLeg", side .. " Leg", side .. "Leg",
+			side .. "Thigh", side .. "UpperLeg_" .. side,
+		})
+		local ll = F.findPart(char, { side .. "LowerLeg", side .. "Shin", side .. "LowerLeg_" .. side })
+		local ft = F.findPart(char, { side .. "Foot", side .. " Foot", side .. "Foot_" .. side })
+		add(torso, ul); add(ul, ll); add(ll, ft)
+		if other then
+			local oUp = F.findPart(char, { other .. "UpperArm", other .. " Arm", other .. "Arm" })
+			add(torso, oUp)
+		end
+	end
+	chain("Left", "Right")
+	chain("Right", "Left")
+	return out
+end
+
 function F.getSkelPairs(char)
 	if char:FindFirstChild("UpperTorso") then return S.SKEL_R15 end
 	if char:FindFirstChild("Torso") then return S.SKEL_R6 end
@@ -613,28 +745,79 @@ end
 
 function F.getBones(char)
 	local bones = {}
-	for _, m in ipairs(char:GetDescendants()) do
-		if m:IsA("JointInstance") then
-			local p0, p1 = m.Part0, m.Part1
-			if p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") then
-				if not p0:FindFirstAncestorOfClass("Accessory") and not p1:FindFirstAncestorOfClass("Accessory")
-				and not p0:FindFirstAncestorOfClass("Tool") and not p1:FindFirstAncestorOfClass("Tool") then
-					bones[#bones + 1] = { p0, p1 }
+	local seen = {}
+	local function add(a, b)
+		if not a or not b or a == b then return end
+		if not a.Parent or not b.Parent then return end
+		if not a:IsA("BasePart") or not b:IsA("BasePart") then return end
+		local key = a.Name .. "|" .. b.Name
+		local key2 = b.Name .. "|" .. a.Name
+		if seen[key] or seen[key2] then return end
+		seen[key] = true
+		bones[#bones + 1] = { a, b }
+	end
+	local function jointPass(strict)
+		for _, m in ipairs(char:GetDescendants()) do
+			if m:IsA("JointInstance") then
+				local p0, p1 = m.Part0, m.Part1
+				if p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") then
+					if not p0:FindFirstAncestorOfClass("Accessory") and not p1:FindFirstAncestorOfClass("Accessory")
+					and not p0:FindFirstAncestorOfClass("Tool") and not p1:FindFirstAncestorOfClass("Tool") then
+						if not strict then
+							add(p0, p1)
+						elseif p0.Name ~= "HumanoidRootPart" and p1.Name ~= "HumanoidRootPart"
+							and p0.Transparency < 1 and p1.Transparency < 1 then
+							add(p0, p1)
+						end
+					end
 				end
 			end
 		end
 	end
-	if #bones == 0 then
+	jointPass(true)
+	if #bones < 3 then bones, seen = {}, {}; jointPass(false) end
+	if #bones < 3 then
+		bones, seen = {}, {}
+		local auto = F.autoSkeleton(char)
+		if auto then
+			for _, pr in ipairs(auto) do add(pr[1], pr[2]) end
+		end
+	end
+	if #bones < 3 then
+		bones, seen = {}, {}
 		for _, pair in ipairs(F.getSkelPairs(char)) do
-			local a = char:FindFirstChild(pair[1])
-			local b = char:FindFirstChild(pair[2])
-			if a and b then bones[#bones + 1] = { a, b } end
+			add(char:FindFirstChild(pair[1]), char:FindFirstChild(pair[2]))
 		end
 	end
 	table.sort(bones, function(x, y)
 		return (x[1].Name .. "|" .. x[2].Name) < (y[1].Name .. "|" .. y[2].Name)
 	end)
 	return bones
+end
+
+function F.getBonesCached(char)
+	local c = S.bonesCache[char]
+	local now = os.clock()
+	if c and now - c.t < 1.6 then return c.bones end
+	local bones = F.getBones(char)
+	S.bonesCache[char] = { t = now, bones = bones }
+	return bones
+end
+
+function F.charParts(char)
+	local c = S.charPartsCache[char]
+	local now = os.clock()
+	if c and now - c.t < 1.0 then return c.list end
+	local list = {}
+	for _, p in ipairs(char:GetDescendants()) do
+		if p:IsA("BasePart") and p.Transparency < 1 and p.Name ~= "HumanoidRootPart" then
+			if not p:FindFirstAncestorOfClass("Accessory") and not p:FindFirstAncestorOfClass("Tool") then
+				list[#list + 1] = p
+			end
+		end
+	end
+	S.charPartsCache[char] = { t = now, list = list }
+	return list
 end
 
 local function resolvePlayer(p)
@@ -645,13 +828,182 @@ local function resolvePlayer(p)
 	return Players:GetPlayerFromCharacter(m)
 end
 
+function F.normTeam(v)
+	if v == nil then return nil end
+	if typeof(v) == "Color3" then
+		v = string.format("%d.%d.%d", math.floor(v.R * 255), math.floor(v.G * 255), math.floor(v.B * 255))
+	end
+	local s = F.norm(tostring(v))
+	if s == "" or S.TEAM_BAD[s] then return nil end
+	return s
+end
+
+function F.teamFromAttrs(inst, list)
+	if not inst then return nil end
+	local ok, attrs = pcall(function() return inst:GetAttributes() end)
+	if not ok or type(attrs) ~= "table" then return nil end
+	for name, val in pairs(attrs) do
+		local n = F.norm(name)
+		for _, w in ipairs(list) do
+			if n == F.norm(w) then
+				local k = F.normTeam(val)
+				if k then return k end
+			end
+		end
+	end
+	for name, val in pairs(attrs) do
+		local n = F.norm(name)
+		for _, w in ipairs(list) do
+			if n:find(F.norm(w), 1, true) then
+				local k = F.normTeam(val)
+				if k then return k end
+			end
+		end
+	end
+end
+
+function F.teamFromChildren(plr)
+	local roots = { plr, plr.Character }
+	local function valKey(v)
+		if v == nil then return nil end
+		if typeof(v) == "boolean" then return nil end
+		if typeof(v) == "Instance" then return F.normTeam(v.Name) end
+		return F.normTeam(v)
+	end
+	local function scan(container)
+		if not container then return nil end
+		for _, c in ipairs(container:GetChildren()) do
+			if c:IsA("ObjectValue") then
+				local k = valKey(c.Value)
+				if k then return k end
+			end
+			if c:IsA("ValueBase") then
+				local n = F.norm(c.Name)
+				for _, w in ipairs(S.TEAM_CHILD_NAMES) do
+					if n == w then
+						local k = valKey(c.Value)
+						if k then return k end
+					end
+				end
+			end
+		end
+	end
+	for _, r in ipairs(roots) do
+		local k = scan(r)
+		if k then return k end
+	end
+	for _, r in ipairs(roots) do
+		if r then
+			for _, f in ipairs(r:GetChildren()) do
+				local fn = F.norm(f.Name)
+				for _, w in ipairs(S.TEAM_FOLDERS) do
+					if fn == w then
+						local k = scan(f)
+						if k then return k end
+					end
+				end
+			end
+		end
+	end
+end
+
+function F.teamSrcMapRaw(plr)
+	local map = {}
+	if not plr then return map end
+	local char = plr.Character
+	local function set(src, val)
+		if val ~= nil and map[src] == nil then map[src] = val end
+	end
+	if plr.Team then set("team", F.normTeam(plr.Team.Name)) end
+	for _, inst in ipairs({ plr, char }) do
+		set("strong", F.teamFromAttrs(inst, S.TEAM_ATTRS_STRONG))
+	end
+	if char then
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then set("strong", F.teamFromAttrs(hum, S.TEAM_ATTRS_STRONG)) end
+	end
+	set("child", F.teamFromChildren(plr))
+	local okT, tags = pcall(function() return CollectionService:GetTags(plr) end)
+	if okT and tags then
+		for _, tag in ipairs(tags) do
+			local n = F.norm(tag)
+			for _, w in ipairs(S.TEAM_TAG_WORDS) do
+				if n:find(w, 1, true) then set("tag", F.normTeam(tag)) break end
+			end
+		end
+	end
+	if plr.TeamColor then
+		local dflt = BrickColor.new("Medium stone grey")
+		if plr.TeamColor ~= dflt then set("color", F.norm(plr.TeamColor.Name)) end
+	end
+	for _, inst in ipairs({ plr, char }) do
+		set("weak", F.teamFromAttrs(inst, S.TEAM_ATTRS_WEAK))
+	end
+	return map
+end
+
+function F.teamSrcMap(plr)
+	if not plr then return {} end
+	local c = S.teamSrcCache[plr]
+	local now = os.clock()
+	if c and now - c.t < 1.5 then return c.map end
+	local ok, map = pcall(F.teamSrcMapRaw, plr)
+	if not ok or type(map) ~= "table" then map = {} end
+	S.teamSrcCache[plr] = { map = map, t = now }
+	return map
+end
+
+function F.recomputeDisc()
+	local seen, counts = {}, {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local m = F.teamSrcMap(p)
+		for src, v in pairs(m) do
+			local key = src .. "\1" .. v
+			if not seen[key] then
+				seen[key] = true
+				counts[src] = (counts[src] or 0) + 1
+			end
+		end
+	end
+	local d = {}
+	for src, n in pairs(counts) do if n >= 2 then d[src] = true end end
+	S.disc = d
+end
+
+function F.decideTeam(p)
+	local plr = resolvePlayer(p)
+	if not plr or plr == LocalPlayer then return true, "self", nil, nil end
+	local mine = F.teamSrcMap(LocalPlayer)
+	local theirs = F.teamSrcMap(plr)
+	local disc = S.disc or {}
+	for _, src in ipairs(S.TEAM_SRC_ORDER) do
+		local a, b = mine[src], theirs[src]
+		if a ~= nil and b ~= nil then
+			if a ~= b then return false, src, a, b end
+			if disc[src] then return true, src, a, b end
+		end
+	end
+	return false, "-", nil, nil
+end
+
 function F.sameTeam(p)
-	if not p or p == LocalPlayer then return true end
 	local plr = resolvePlayer(p)
 	if not plr or plr == LocalPlayer then return true end
-	local t = plr.Team
-	return t ~= nil and t == LocalPlayer.Team
+	local ov = S.teamOverride[plr]
+	if ov ~= nil then return ov end
+	return F.decideTeam(plr)
 end
+
+F.bind(Players.PlayerAdded, function(p) S.teamSrcCache[p] = nil end)
+F.bind(Players.PlayerRemoving, function(p)
+	S.teamSrcCache[p] = nil
+	S.teamOverride[p] = nil
+	local ch = p.Character
+	if ch then
+		S.charPartsCache[ch] = nil
+		S.bonesCache[ch] = nil
+	end
+end)
 
 -- HITBOX
 local hbSaved = {}
@@ -693,24 +1045,19 @@ function F.hitboxStep(dt)
 		if next(hbSaved) then F.hitboxRestore() end
 		return
 	end
-
 	S.hbT = (S.hbT or 0) + (dt or 1 / 60)
 	if S.hbT < 0.2 then return end
 	S.hbT = 0
-
 	for part in pairs(hbSaved) do
 		if not part.Parent then hbSaved[part] = nil end
 	end
-
 	local live = {}
-
 	local function apply(char)
 		if not char or not char.Parent then return end
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if hum and hum.Health <= 0 then return end
 		for _, p in ipairs(hbParts(char)) do live[p] = true end
 	end
-
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local isMe = (plr == LocalPlayer)
 		if (not isMe or CONFIG.HitboxSelf)
@@ -721,14 +1068,12 @@ function F.hitboxStep(dt)
 	if CONFIG.HitboxBots then
 		for _, m in ipairs(botCache) do apply(m) end
 	end
-
 	for part, s in pairs(hbSaved) do
 		if not live[part] then
 			if part.Parent then pcall(function() part.Size = s.Size end) end
 			hbSaved[part] = nil
 		end
 	end
-
 	for part in pairs(live) do
 		local s = hbSaved[part]
 		if not s then
@@ -752,7 +1097,6 @@ end
 -- ROLES
 S.MURDER_WORDS = { "knife", "cuchillo", "dagger", "murder" }
 S.SHERIF_WORDS = { "gun", "revolver", "pistol", "pistola", "colt", "sherif" }
-
 S.lastMurderName, S.lastSherifName = nil, nil
 S.lastMurderT, S.lastSherifT = 0, 0
 
@@ -839,7 +1183,7 @@ U.notifs = {}
 
 function F.reflowNotifs()
 	for i, entry in ipairs(U.notifs) do
-		F.tween(entry.holder, { Position = UDim2.new(1, -14, 0, 70 + TOPBAR + (i - 1) * 46) }, 0.22)
+		F.tween(entry.holder, { Position = UDim2.new(1, -14, 0, 70 + TOPBAR + (i - 1) * 46) }, 0.28, Enum.EasingStyle.Quint)
 	end
 end
 
@@ -853,7 +1197,9 @@ function F.notify(text, good)
 	holder.ZIndex = 25
 	holder.Parent = root
 	F.glassify(holder, 14, good == false and Color3.fromRGB(44, 8, 16) or Color3.fromRGB(24, 10, 40), 0.1)
-
+	local hsc = Instance.new("UIScale")
+	hsc.Scale = 0.85
+	hsc.Parent = holder
 	local l = Instance.new("TextLabel")
 	l.Size = UDim2.new(1, -24, 1, 0)
 	l.Position = UDim2.fromOffset(14, 0)
@@ -863,14 +1209,14 @@ function F.notify(text, good)
 	l.TextColor3 = good == false and Color3.fromRGB(255, 90, 110) or C.ACCENT_L
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.Text = text
+	l.TextTransparency = 1
 	l.ZIndex = 26
 	l.Parent = holder
-
 	local entry = { holder = holder }
 	U.notifs[#U.notifs + 1] = entry
-
-	F.spring(holder, { Position = UDim2.new(1, -14, 0, 70 + TOPBAR + (#U.notifs - 1) * 46) }, 0.5)
-
+	F.spring(holder, { Position = UDim2.new(1, -14, 0, 70 + TOPBAR + (#U.notifs - 1) * 46) }, 0.55)
+	F.spring(hsc, { Scale = 1 }, 0.55)
+	F.tween(l, { TextTransparency = 0 }, 0.22)
 	task.delay(2.2, function()
 		local idx
 		for i, e in ipairs(U.notifs) do
@@ -878,16 +1224,14 @@ function F.notify(text, good)
 		end
 		if idx then table.remove(U.notifs, idx) end
 		if holder.Parent then
-			F.tween(holder, { Position = UDim2.new(1, w + 30, 0, holder.Position.Y.Offset) }, 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			F.tween(holder, { Position = UDim2.new(1, w + 30, 0, holder.Position.Y.Offset) }, 0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			F.tween(hsc, { Scale = 0.85 }, 0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			F.tween(l, { TextTransparency = 1 }, 0.2)
-			task.delay(0.28, function() if holder.Parent then holder:Destroy() end end)
+			task.delay(0.3, function() if holder.Parent then holder:Destroy() end end)
 		end
 		F.reflowNotifs()
 	end)
 end
-
--- BOTS
-botCache = {}
 
 function F.scanBots()
 	local t = {}
@@ -913,7 +1257,7 @@ function F.scanBots()
 	botCache = t
 end
 
--- ARMA / ARCO
+-- ARMAS
 S.GUN_WORDS = {
 	"gun","pistol","pistola","revolver","colt","smg","rifle","ak47","ak","m4","shotgun",
 	"escopeta","sniper","deagle","magnum","uzi","mp5","glock","beretta","tec9","tommy",
@@ -933,7 +1277,6 @@ function F.weaponKind(tool)
 	local n = F.norm(tool.Name)
 	for _, w in ipairs(S.BOW_WORDS) do if n:find(w, 1, true) then return "bow" end end
 	for _, w in ipairs(S.GUN_WORDS) do if n:find(w, 1, true) then return "gun" end end
-
 	local hasCharge, hasFire, hasAmmo = false, false, false
 	local ok, descs = pcall(function() return tool:GetDescendants() end)
 	if ok and descs then
@@ -974,7 +1317,6 @@ function F.magnetTrigger()
 	local kind = F.heldKind()
 	if CONFIG.MagnetSoloArma and not kind then return false end
 	if CONFIG.MagnetMode == "Always" then return true end
-
 	local now = os.clock()
 	if F.isFiring() then
 		S.magnetHoldUntil = now + (kind == "bow" and 0.35 or 0.08)
@@ -988,7 +1330,6 @@ function F.magnetStep(dt)
 	if CONFIG.MagnetTipo ~= "Enemies" then return end
 	if not S.magnetFire then return end
 	local c = F.getCam(); if not c then return end
-
 	local origin, dir = c.CFrame.Position, c.CFrame.LookVector
 	if CONFIG.AimAtMouse and not IS_MOBILE then
 		local m = F.mouseAbs()
@@ -996,19 +1337,15 @@ function F.magnetStep(dt)
 		origin, dir = r.Origin, r.Direction.Unit
 	end
 	local center, rad = F.getAimPoint(), F.getMagnetFov()
-
 	local alpha = F.speedAlpha(dt)
-
 	local function pull(char)
 		if not char or not char.Parent then return end
 		local hrp = char:FindFirstChild("HumanoidRootPart")
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		if not hrp or (hum and hum.Health <= 0) then return end
-
 		local sp = F.worldToScreen(hrp.Position)
 		if not sp or (sp - center).Magnitude > rad then return end
 		if CONFIG.WallCheck and not F.hasLOS(hrp) then return end
-
 		local dist = (hrp.Position - origin).Magnitude
 		local goal
 		if CONFIG.MagnetRotate then
@@ -1016,19 +1353,16 @@ function F.magnetStep(dt)
 		else
 			goal = CFrame.new(origin + dir * dist) * (hrp.CFrame - hrp.CFrame.Position)
 		end
-
 		if alpha >= 0.999 then
 			hrp.CFrame = goal
 		else
 			hrp.CFrame = hrp.CFrame:Lerp(goal, alpha)
 		end
-
 		pcall(function()
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 		end)
 	end
-
 	for _, p in ipairs(Players:GetPlayers()) do
 		if p ~= LocalPlayer and F.isValidTarget(p) then pull(p.Character) end
 	end
@@ -1039,6 +1373,7 @@ end
 
 -- SILENT
 function F.silentAllows()
+	if State.CrosshairShiftLock and S.shiftLockOn then return true end
 	if CONFIG.Mode ~= "Silent" then return false end
 	local mode = CONFIG.SilentMode
 	if mode == "All" then return true end
@@ -1050,10 +1385,21 @@ function F.silentAllows()
 end
 
 function F.redirectDir(origin, dir)
-	if CONFIG.Mode ~= "Silent" then return dir end
-	if S.skipRedirect or not S.aimActive or not S.aimPos or not CONFIG.Hooks then return dir end
 	if typeof(dir) ~= "Vector3" then return dir end
 	if dir.Magnitude < 0.5 then return dir end
+	if S.skipRedirect then return dir end
+
+	-- shift lock nativo: el tiro sale del crosshair hacia donde apunta
+	if State.CrosshairShiftLock and S.shiftLockOn then
+		local p = F.crosshairAimPos()
+		if p then
+			local d = p - origin
+			if d.Magnitude > 0.001 then return d.Unit * dir.Magnitude end
+		end
+	end
+
+	if CONFIG.Mode ~= "Silent" then return dir end
+	if not S.aimActive or not S.aimPos or not CONFIG.Hooks then return dir end
 	if CONFIG.SilentSoloDisparo and not F.isFiring() then return dir end
 	local d = S.aimPos - origin
 	if d.Magnitude < 0.001 then return dir end
@@ -1075,6 +1421,7 @@ function F.hasLOS(part)
 	local origin = c.CFrame.Position
 	local dir = part.Position - origin
 	S.skipRedirect = true
+	S.losInside = true
 	local o, res = pcall(function()
 		if USE_NEW_RAY then
 			local r = Workspace:Raycast(origin, dir, rayParams)
@@ -1082,9 +1429,158 @@ function F.hasLOS(part)
 		end
 		return Workspace:FindPartOnRayWithIgnoreList(Ray.new(origin, dir), rayParams.FilterDescendantsInstances, false, true)
 	end)
+	S.losInside = false
 	S.skipRedirect = false
 	local hit = o and res or nil
 	return hit == nil or hit:IsDescendantOf(part.Parent)
+end
+
+-- SHIFT LOCK NATIVO (solo lectura) / CROSSHAIR AIM
+function F.nativeShiftLock()
+	local ok, mb = pcall(function() return UserInputService.MouseBehavior end)
+	if ok and mb == Enum.MouseBehavior.LockCenter then return true end
+	local ugs = getUGS()
+	if ugs and Enum.RotationType then
+		local ok2, rt = pcall(function() return ugs.RotationType end)
+		if ok2 and rt == Enum.RotationType.CameraRelative then return true end
+	end
+	return false
+end
+
+function F.shiftLockStep(dt)
+	-- ya NO fuerza MouseBehavior ni RotationType; solo detecta el shift lock del juego
+	S.shiftLockOn = State.CrosshairShiftLock and F.nativeShiftLock() or false
+end
+
+function F.crosshairAimPos()
+	local c = F.getCam()
+	if not c then return nil end
+	local sp = S.crossPos or (SCREEN_SIZE / 2)
+	local prevSkip = S.skipRedirect
+	S.skipRedirect = true
+	local ok, ray = pcall(function() return c:ScreenPointToRay(sp.X, sp.Y) end)
+	if not ok or not ray then
+		ok, ray = pcall(function() return c:ViewportPointToRay(sp.X, sp.Y) end)
+	end
+	if not ok or not ray then
+		S.skipRedirect = prevSkip
+		return nil
+	end
+	local origin = ray.Origin
+	local direction = ray.Direction * 1000
+	local hitPos
+	if USE_NEW_RAY then
+		local r = Workspace:Raycast(origin, direction, rayParams)
+		hitPos = r and r.Position
+	else
+		local _, pos = Workspace:FindPartOnRayWithIgnoreList(Ray.new(origin, direction), rayParams.FilterDescendantsInstances, false, true)
+		hitPos = pos
+	end
+	S.skipRedirect = prevSkip
+	return hitPos or (origin + direction * 0.5)
+end
+
+-- IGNORE WALLS
+function F.charFromPart(p)
+	if not p or typeof(p) ~= "Instance" then return nil end
+	local m = p:FindFirstAncestorOfClass("Model")
+	if not m then return nil end
+	if m:FindFirstChildOfClass("Humanoid") then return m end
+	if Players:GetPlayerFromCharacter(m) then return m end
+	return nil
+end
+
+function F.pierceEnter() S.pierceDepth = (S.pierceDepth or 0) + 1 end
+function F.pierceExit()  S.pierceDepth = math.max(0, (S.pierceDepth or 1) - 1) end
+
+function F.pierceActive()
+	if not CONFIG.IgnoreWallsShots then return false end
+	if (S.pierceDepth or 0) > 0 then return false end
+	if S.losInside then return false end
+	if CONFIG.IgnoreWallsOnlyShoot and not F.isFiring() then return false end
+	return true
+end
+
+function F.pierceRaycast(origin, direction, params)
+	F.pierceEnter()
+	local unit = direction.Unit
+	local remaining = direction.Magnitude
+	local cur = origin
+	local last = nil
+	for _ = 1, (CONFIG.IgnoreWallsMax or 12) do
+		local res = Workspace:Raycast(cur, unit * remaining, params)
+		if not res then F.pierceExit(); return last end
+		last = res
+		if F.charFromPart(res.Instance) then F.pierceExit(); return res end
+		local travel = (res.Position - cur).Magnitude
+		remaining = remaining - travel - 0.08
+		if remaining <= 0.05 then F.pierceExit(); return res end
+		cur = res.Position + unit * 0.08
+	end
+	F.pierceExit()
+	return last
+end
+
+function F.pierceSphere(origin, radius, direction, params)
+	F.pierceEnter()
+	local unit = direction.Unit
+	local remaining = direction.Magnitude
+	local cur = origin
+	local last = nil
+	for _ = 1, (CONFIG.IgnoreWallsMax or 12) do
+		local res = Workspace:Spherecast(cur, radius, unit * remaining, params)
+		if not res then F.pierceExit(); return last end
+		last = res
+		if F.charFromPart(res.Instance) then F.pierceExit(); return res end
+		local travel = (res.Position - cur).Magnitude
+		remaining = remaining - travel - 0.08
+		if remaining <= 0.05 then F.pierceExit(); return res end
+		cur = res.Position + unit * 0.08
+	end
+	F.pierceExit()
+	return last
+end
+
+function F.pierceBlock(cf, size, direction, params)
+	F.pierceEnter()
+	local unit = direction.Unit
+	local remaining = direction.Magnitude
+	local cur = cf.Position
+	local rot = cf - cf.Position
+	local last = nil
+	for _ = 1, (CONFIG.IgnoreWallsMax or 12) do
+		local res = Workspace:Blockcast(CFrame.new(cur) * rot, size, unit * remaining, params)
+		if not res then F.pierceExit(); return last end
+		last = res
+		if F.charFromPart(res.Instance) then F.pierceExit(); return res end
+		local travel = (res.Position - cur).Magnitude
+		remaining = remaining - travel - 0.08
+		if remaining <= 0.05 then F.pierceExit(); return res end
+		cur = res.Position + unit * 0.08
+	end
+	F.pierceExit()
+	return last
+end
+
+function F.pierceRay(ray, list, a, b)
+	F.pierceEnter()
+	local unit = ray.Direction.Unit
+	local remaining = ray.Direction.Magnitude
+	local cur = ray.Origin
+	local lastPart, lastPos = nil, nil
+	local ignore = list or F.buildIgnore()
+	for _ = 1, (CONFIG.IgnoreWallsMax or 12) do
+		local part, pos = Workspace:FindPartOnRayWithIgnoreList(Ray.new(cur, unit * remaining), ignore, a, b)
+		if not part then F.pierceExit(); return lastPart, lastPos end
+		lastPart, lastPos = part, pos
+		if F.charFromPart(part) then F.pierceExit(); return part, pos end
+		local travel = (pos - cur).Magnitude
+		remaining = remaining - travel - 0.08
+		if remaining <= 0.05 then F.pierceExit(); return part, pos end
+		cur = pos + unit * 0.08
+	end
+	F.pierceExit()
+	return lastPart, lastPos
 end
 
 -- TARGETING
@@ -1175,6 +1671,7 @@ function F.findTarget()
 	end
 	local camPos = c.CFrame.Position
 	local now = os.clock()
+	local ignoreWalls = CONFIG.AimIgnoreWalls or State.CrosshairFollow
 
 	if CONFIG.Sticky and S.stickyChar and S.stickyChar.Parent and now < S.stickyUntil then
 		local hum = S.stickyChar:FindFirstChildOfClass("Humanoid")
@@ -1202,7 +1699,7 @@ function F.findTarget()
 		local d = (sp - center).Magnitude
 		if d > maxFov then return end
 		inFov += 1
-		if d < bestScore and (not CONFIG.WallCheck or F.hasLOS(part)) then
+		if d < bestScore and (ignoreWalls or F.hasLOS(part)) then
 			bestScore, best, bestChar = d, part, char
 		end
 	end
@@ -1302,10 +1799,10 @@ function F.getESP(key)
 		pcall(function() hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end)
 		hl.Enabled = false
 		hl.Parent = screenGui
-
 		d = {
 			name = F.newLabel(220, 16, 0.5, 1, IS_MOBILE and 14 or 13),
 			hpText = F.newLabel(120, 15, 0.5, 0, IS_MOBILE and 13 or 12),
+			dist = F.newLabel(90, 14, 0.5, 0, IS_MOBILE and 13 or 12),
 			line = F.newLine(), hpBg = F.newBar(), hpFill = F.newBar(),
 			box = { F.newRect(), F.newRect(), F.newRect(), F.newRect() },
 			skel = {}, hl = hl, shown = false,
@@ -1316,7 +1813,7 @@ function F.getESP(key)
 end
 
 function F.destroyESP(d)
-	d.name:Destroy(); d.hpText:Destroy(); d.line:Destroy()
+	d.name:Destroy(); d.hpText:Destroy(); d.dist:Destroy(); d.line:Destroy()
 	d.hpBg:Destroy(); d.hpFill:Destroy()
 	for _, f in ipairs(d.box) do f:Destroy() end
 	for _, f in ipairs(d.skel) do f:Destroy() end
@@ -1328,6 +1825,7 @@ function F.hideESP(d)
 	d.sm = nil
 	d.name.Visible = false
 	d.hpText.Visible = false
+	d.dist.Visible = false
 	d.line.Visible = false
 	d.hpBg.Visible = false
 	d.hpFill.Visible = false
@@ -1341,43 +1839,39 @@ function F.fadeIn(d)
 	d.shown = true
 	for _, f in ipairs(d.box) do
 		f.BackgroundTransparency = 1
-		F.tween(f, { BackgroundTransparency = 0 }, 0.16)
+		F.tween(f, { BackgroundTransparency = 0 }, 0.18)
 	end
-	F.tween(d.name, { TextTransparency = 0, TextStrokeTransparency = 0 }, 0.16)
-	F.tween(d.hpBg, { BackgroundTransparency = 0 }, 0.16)
-	F.tween(d.hpFill, { BackgroundTransparency = 0 }, 0.16)
+	F.tween(d.name, { TextTransparency = 0, TextStrokeTransparency = 0 }, 0.18)
+	F.tween(d.hpText, { TextTransparency = 0, TextStrokeTransparency = 0 }, 0.18)
+	F.tween(d.dist, { TextTransparency = 0, TextStrokeTransparency = 0 }, 0.18)
+	F.tween(d.hpBg, { BackgroundTransparency = 0 }, 0.18)
+	F.tween(d.hpFill, { BackgroundTransparency = 0 }, 0.18)
 end
 
 function F.bodyBox(char)
+	local list = F.charParts(char)
 	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
 	local pts = 0
-
-	for _, p in ipairs(char:GetDescendants()) do
-		if p:IsA("BasePart") and p.Transparency < 1 and p.Name ~= "HumanoidRootPart" then
-			if not p:FindFirstAncestorOfClass("Accessory") and not p:FindFirstAncestorOfClass("Tool") then
-				local cf = p.CFrame
-				local hx, hy, hz = p.Size.X * 0.5, p.Size.Y * 0.5, p.Size.Z * 0.5
-				for sx = -1, 1, 2 do
-					for sy = -1, 1, 2 do
-						for sz = -1, 1, 2 do
-							local sp = F.worldToScreen(cf * Vector3.new(sx * hx, sy * hy, sz * hz))
-							if sp then
-								pts += 1
-								if sp.X < minX then minX = sp.X end
-								if sp.X > maxX then maxX = sp.X end
-								if sp.Y < minY then minY = sp.Y end
-								if sp.Y > maxY then maxY = sp.Y end
-							end
-						end
+	for _, p in ipairs(list) do
+		local cf = p.CFrame
+		local hx, hy, hz = p.Size.X * 0.5, p.Size.Y * 0.5, p.Size.Z * 0.5
+		for sx = -1, 1, 2 do
+			for sy = -1, 1, 2 do
+				for sz = -1, 1, 2 do
+					local sp = F.worldToScreen(cf * Vector3.new(sx * hx, sy * hy, sz * hz))
+					if sp then
+						pts += 1
+						if sp.X < minX then minX = sp.X end
+						if sp.X > maxX then maxX = sp.X end
+						if sp.Y < minY then minY = sp.Y end
+						if sp.Y > maxY then maxY = sp.Y end
 					end
 				end
 			end
 		end
 	end
-
 	if pts < 3 or minX == math.huge then return nil end
 	if (maxX - minX) < 1 or (maxY - minY) < 1 then return nil end
-
 	return minX, minY, maxX, maxY
 end
 
@@ -1385,36 +1879,29 @@ function F.drawEntry(key, char, label, isBot)
 	local d = F.getESP(key)
 	local c = F.getCam()
 	if not c or not char or not char.Parent then F.hideESP(d); return end
-
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	local root = F.getRoot(char)
 	if not root then F.hideESP(d); return end
-
 	local show = (not hum or hum.Health > 0)
 	if show and not isBot and typeof(key) == "Instance" and key:IsA("Player") then
 		show = F.isEnemyEsp(key)
 	end
-
 	local dist = 0
 	if show then
 		dist = (root.Position - c.CFrame.Position).Magnitude
 		if dist > CONFIG.EspDistance then show = false end
 	end
-
 	local minX, minY, maxX, maxY
 	if show then
 		minX, minY, maxX, maxY = F.bodyBox(char)
 		if not minX then show = false end
 	end
 	if not show then F.hideESP(d); return end
-
 	local pad = 2
 	minX, maxX = minX - pad, maxX + pad
 	minY, maxY = minY - pad, maxY + pad
-
 	local rcx = (minX + maxX) * 0.5
 	local rTop, rBot = minY, maxY
-
 	if not d.sm then
 		d.sm = { minX, minY, maxX, maxY }
 	else
@@ -1425,29 +1912,26 @@ function F.drawEntry(key, char, label, isBot)
 		d.sm[4] = d.sm[4] + (maxY - d.sm[4]) * k
 	end
 	minX, minY, maxX, maxY = d.sm[1], d.sm[2], d.sm[3], d.sm[4]
-
 	local width = math.max(maxX - minX, 1)
 	local height = math.max(maxY - minY, 1)
 	local cx = (minX + maxX) * 0.5
-	local left = minX
-	local right = maxX
-	local topY = minY
-	local botY = maxY
-
+	local left, right, topY, botY = minX, maxX, minY, maxY
 	local role = nil
 	if State.EspRoles and not isBot and typeof(key) == "Instance" and key:IsA("Player") then
 		role = F.getRole(key)
 	end
 	local roleCol = role and F.roleColor(role) or nil
 	local col = roleCol or (isBot and C.BOT_COL or CONFIG.EspColor)
-
 	local boxCol = col
 	if CONFIG.EspVisColor then
-		local losPart = F.aimPart(char)
-		local vis = losPart and F.hasLOS(losPart)
-		boxCol = vis and C.VIS or C.NOVIS
+		local now = os.clock()
+		if not d.visT or now - d.visT > 0.2 then
+			d.visT = now
+			local losPart = F.aimPart(char)
+			d.vis = losPart and F.hasLOS(losPart) or false
+		end
+		boxCol = d.vis and C.VIS or C.NOVIS
 	end
-
 	F.setRect(d.box[1], left, topY, width, 1)
 	F.setRect(d.box[2], left, botY, width, 1)
 	F.setRect(d.box[3], left, topY, 1, height)
@@ -1456,21 +1940,19 @@ function F.drawEntry(key, char, label, isBot)
 		f.Visible = State.EspBox
 		f.BackgroundColor3 = boxCol
 	end
-
 	local showName = State.EspName or role ~= nil
 	d.name.Visible = showName
 	if showName then
 		local tag = role and (F.roleTag(role) .. " ") or ""
-		d.name.Text = tag .. label .. "  [" .. math.floor(dist) .. "m]"
+		d.name.Text = tag .. label
 		d.name.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(topY - 4))
 		d.name.TextColor3 = roleCol or C.WHITE
 	end
-
+	local feetY = botY + 4
 	local maxHp = (hum and hum.MaxHealth > 0) and hum.MaxHealth or 100
 	local ratio = math.clamp((hum and hum.Health or 100) / maxHp, 0, 1)
 	local hc = F.healthColor(ratio)
 	local barX = left - 6
-
 	d.hpBg.Visible = State.EspHealth
 	d.hpFill.Visible = State.EspHealth
 	d.hpBg.BackgroundColor3 = Color3.fromRGB(26, 22, 32)
@@ -1479,14 +1961,19 @@ function F.drawEntry(key, char, label, isBot)
 	d.hpFill.BackgroundColor3 = hc
 	d.hpFill.Size = UDim2.fromOffset(3, math.max(1, height * ratio))
 	d.hpFill.Position = UDim2.fromOffset(math.floor(barX + 0.5), math.floor(botY + 0.5))
-
 	d.hpText.Visible = State.EspHealth
 	if State.EspHealth then
 		d.hpText.Text = math.floor((hum and hum.Health or 0) + 0.5) .. " HP"
 		d.hpText.TextColor3 = hc
-		d.hpText.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(botY + 3))
+		d.hpText.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(feetY))
+		feetY += 15
 	end
-
+	d.dist.Visible = State.EspDist
+	if State.EspDist then
+		d.dist.Text = math.floor(dist + 0.5) .. "m"
+		d.dist.TextColor3 = roleCol or C.WHITE
+		d.dist.Position = UDim2.fromOffset(math.floor(cx + 0.5), math.floor(feetY))
+	end
 	d.line.Visible = State.EspLine
 	if State.EspLine then
 		d.line.BackgroundTransparency = 0
@@ -1494,27 +1981,21 @@ function F.drawEntry(key, char, label, isBot)
 		local cxCentro = math.floor(SCREEN_SIZE.X / 2)
 		local from, to
 		if CONFIG.LineMode == "Bottom" then
-			from = F.edgeBottom()
-			to = Vector2.new(rcx, rBot)
+			from = F.edgeBottom(); to = Vector2.new(rcx, rBot)
 		elseif CONFIG.LineMode == "Vertical" then
-			from = Vector2.new(rcx, F.edgeTop().Y)
-			to = Vector2.new(rcx, rTop)
+			from = Vector2.new(rcx, F.edgeTop().Y); to = Vector2.new(rcx, rTop)
 		elseif CONFIG.LineMode == "Short" then
-			from = Vector2.new(rcx, rTop - 30)
-			to = Vector2.new(rcx, rTop)
+			from = Vector2.new(rcx, rTop - 30); to = Vector2.new(rcx, rTop)
 		elseif CONFIG.LineMode == "Center" then
-			from = Vector2.new(cxCentro, math.floor(SCREEN_SIZE.Y / 2))
-			to = Vector2.new(rcx, (rTop + rBot) * 0.5)
+			from = Vector2.new(cxCentro, math.floor(SCREEN_SIZE.Y / 2)); to = Vector2.new(rcx, (rTop + rBot) * 0.5)
 		else
-			from = F.edgeTop()
-			to = Vector2.new(rcx, rTop)
+			from = F.edgeTop(); to = Vector2.new(rcx, rTop)
 		end
 		F.setLine(d.line, from, to, CONFIG.LineThickness)
 	end
-
 	local used = 0
 	if State.EspSkeleton and hum then
-		local bones = F.getBones(char)
+		local bones = F.getBonesCached(char)
 		for _, b in ipairs(bones) do
 			local p0, p1 = b[1], b[2]
 			if p0.Parent and p1.Parent then
@@ -1534,7 +2015,6 @@ function F.drawEntry(key, char, label, isBot)
 		end
 	end
 	for i = used + 1, #d.skel do d.skel[i].Visible = false end
-
 	local esAliado = (not isBot) and (not F.isEnemyEsp(key))
 	d.hl.Adornee = char
 	d.hl.FillColor = col
@@ -1542,8 +2022,7 @@ function F.drawEntry(key, char, label, isBot)
 	d.hl.FillTransparency = esAliado and 0.75 or 0.42
 	d.hl.OutlineTransparency = esAliado and 0.55 or 0
 	d.hl.Enabled = State.EspHighlight and not CONFIG.StreamMode
-
-	if State.EspBox or State.EspName or State.EspHealth or role then
+	if State.EspBox or State.EspName or State.EspHealth or State.EspDist or role then
 		F.fadeIn(d)
 	else
 		d.shown = false
@@ -1553,31 +2032,28 @@ end
 function F.updateESP()
 	local c = F.getCam()
 	if not c then return end
-
+	espFolder.Visible = not CONFIG.StreamMode
 	local drawn = 0
 	local seen = {}
-
 	for _, player in ipairs(Players:GetPlayers()) do
 		local d = F.getESP(player)
 		if player ~= LocalPlayer then
 			F.drawEntry(player, player.Character, player.Name, false)
 			seen[player] = true
-			if d.name.Visible then drawn += 1 end
+			if d.name.Visible or d.dist.Visible then drawn += 1 end
 		else
 			F.hideESP(d)
 			seen[player] = true
 		end
 	end
-
 	if State.EspBots then
 		for _, m in ipairs(botCache) do
 			F.drawEntry(m, m, m.Name .. " [BOT]", true)
 			seen[m] = true
 			local d = espCache[m]
-			if d and d.name.Visible then drawn += 1 end
+			if d and (d.name.Visible or d.dist.Visible) then drawn += 1 end
 		end
 	end
-
 	local rem = {}
 	for key in pairs(espCache) do
 		if typeof(key) == "Instance" and key:IsA("Model") and not seen[key] then
@@ -1588,9 +2064,7 @@ function F.updateESP()
 		F.destroyESP(espCache[key])
 		espCache[key] = nil
 	end
-
 	S.dbgEsp = drawn
-
 	if State.EspCount then
 		local n = 0
 		local camPos = c.CFrame.Position
@@ -1613,7 +2087,7 @@ function F.updateESP()
 			end
 		end
 		U.enemyLabel.Text = "Enemies: " .. n
-		U.enemyLabel.Visible = true
+		U.enemyLabel.Visible = not CONFIG.StreamMode
 	else
 		U.enemyLabel.Visible = false
 	end
@@ -1728,9 +2202,11 @@ end
 
 -- SPIN
 function F.stopSpin()
+	if S.spinAlign then pcall(function() S.spinAlign:Destroy() end) end
 	if S.spinGyro then pcall(function() S.spinGyro:Destroy() end) end
+	if S.spinAtt then pcall(function() S.spinAtt:Destroy() end) end
 	if S.spinHum then pcall(function() S.spinHum.AutoRotate = true end) end
-	S.spinGyro, S.spinHum = nil, nil
+	S.spinAlign, S.spinGyro, S.spinAtt, S.spinHum, S.spinAngle = nil, nil, nil, nil, 0
 end
 
 function F.startSpin()
@@ -1740,20 +2216,45 @@ function F.startSpin()
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
 	if not hum or not hrp then return end
 	hum.AutoRotate = false
-	local bg = Instance.new("BodyGyro")
-	bg.Name = SPIN_NAME
-	bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	bg.P = 5000
-	bg.D = 600
-	bg.CFrame = hrp.CFrame
-	bg.Parent = hrp
-	S.spinGyro, S.spinHum, S.spinAngle = bg, hum, 0
+	local att = Instance.new("Attachment")
+	att.Name = "FlexzinSpinAtt"
+	att.Parent = hrp
+	S.spinAtt = att
+	local okAO = pcall(function() return Instance.new("AlignOrientation") end)
+	if okAO then
+		local ao = Instance.new("AlignOrientation")
+		ao.Name = SPIN_NAME
+		ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
+		ao.Attachment0 = att
+		ao.RigidityEnabled = true
+		ao.MaxTorque = 1e6
+		ao.MaxAngularVelocity = math.huge
+		ao.Parent = hrp
+		S.spinAlign = ao
+	else
+		local bg = Instance.new("BodyGyro")
+		bg.Name = SPIN_NAME
+		bg.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+		bg.P = 30000
+		bg.D = 1000
+		bg.CFrame = hrp.CFrame
+		bg.Parent = hrp
+		S.spinGyro = bg
+	end
+	S.spinHum, S.spinAngle = hum, 0
 end
 
 function F.spinStep(dt)
-	if not (State.Spin and S.spinGyro and S.spinGyro.Parent) then return end
-	S.spinAngle = (S.spinAngle + math.rad(CONFIG.SpinSpeed) * dt) % (math.pi * 2)
-	S.spinGyro.CFrame = CFrame.Angles(0, S.spinAngle, 0)
+	if not (State.Spin and S.spinHum) then return end
+	if S.spinHum.AutoRotate then S.spinHum.AutoRotate = false end
+	local spd = tonumber(CONFIG.SpinSpeed) or 180
+	S.spinAngle = (S.spinAngle + math.rad(spd) * (dt or 1 / 60)) % (math.pi * 2)
+	local goal = CFrame.Angles(0, S.spinAngle, 0)
+	if S.spinAlign and S.spinAlign.Parent then
+		S.spinAlign.CFrame = goal
+	elseif S.spinGyro and S.spinGyro.Parent then
+		S.spinGyro.CFrame = goal
+	end
 end
 
 -- NO CLIP
@@ -1776,9 +2277,8 @@ function F.noclipStep(dt)
 	if not char then return end
 	local hrp = char:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-
 	S.noclipTimer += dt
-	if S.noclipTimer > 0.6 then
+	if S.noclipTimer > 1.2 then
 		S.noclipTimer = 0
 		local newList = {}
 		for _, d in ipairs(Workspace:GetDescendants()) do
@@ -1794,7 +2294,6 @@ function F.noclipStep(dt)
 		end
 		S.noclipList = newList
 	end
-
 	local params = S.noclipParams
 	if not params then
 		params = RaycastParams.new()
@@ -1803,14 +2302,12 @@ function F.noclipStep(dt)
 		S.noclipParams = params
 	end
 	params.FilterDescendantsInstances = { char }
-
 	local ground = nil
 	local o, res = pcall(function()
 		return Workspace:Raycast(hrp.Position, Vector3.new(0, -12, 0), params)
 	end)
 	if o and res then ground = res.Instance end
 	S.noclipGround = ground
-
 	for part, _ in pairs(S.noclipList) do
 		if part.Parent then
 			local want = (part == ground)
@@ -1821,7 +2318,526 @@ function F.noclipStep(dt)
 	end
 end
 
--- ARMAS
+-- ================= OPTIMIZER =================
+S.OPT_LEVELS = { "Soft", "Medium", "Max" }
+S.opt = {
+	on = false, light = nil, effects = nil, atm = nil, terrain = nil,
+	sky = nil, tech = nil, far = nil,
+	parts = setmetatable({}, { __mode = "k" }),
+	sweeping = false, queue = {}, conn = nil,
+}
+S.OPT_SKIP_MAT = { ForceField = true, Glass = true, Neon = true, Water = true }
+S.OPT_KEEP_MAT_MAX = { Neon = true }
+S.OPT_SMALL = 0.7
+S.OPT_GRAY = Color3.fromRGB(165, 165, 165)
+
+function F.optLevel()
+	local l = CONFIG.OptLevel
+	for _, v in ipairs(S.OPT_LEVELS) do if v == l then return l end end
+	return "Medium"
+end
+
+function F.optProcess(d)
+	if not S.opt.on or not d or S.opt.parts[d] then return end
+	local lvl = F.optLevel()
+	local mid = (lvl ~= "Soft")
+	local maxed = (lvl == "Max")
+	local rec = {}
+	local function hideTrp()
+		if rec.trp == nil then rec.trp = d.Transparency end
+		pcall(function() d.Transparency = 1 end)
+	end
+	if d:IsA("BasePart") then
+		if d.CastShadow then
+			rec.cs = true
+			pcall(function() d.CastShadow = false end)
+		end
+		if mid then
+			if not d:IsA("Terrain") and not S.OPT_SKIP_MAT[d.Material.Name] then
+				rec.mat = d.Material
+				pcall(function() d.Material = Enum.Material.Plastic end)
+			end
+			if d:IsA("MeshPart") and d.RenderFidelity ~= Enum.RenderFidelity.Performance then
+				rec.rf = d.RenderFidelity
+				pcall(function() d.RenderFidelity = Enum.RenderFidelity.Performance end)
+			end
+			if d.Transparency > 0 and d.Transparency < 1 and d.Transparency >= 0.94 then
+				hideTrp()
+			end
+		end
+		if maxed then
+			if d:IsA("MeshPart") and d.TextureID ~= "" then
+				rec.tex = d.TextureID
+				pcall(function() d.TextureID = "" end)
+			end
+			if d.Reflectance > 0 then
+				rec.ref = d.Reflectance
+				pcall(function() d.Reflectance = 0 end)
+			end
+			if d:IsA("MeshPart") and d.DoubleSided then
+				rec.ds = true
+				pcall(function() d.DoubleSided = false end)
+			end
+			if not S.OPT_KEEP_MAT_MAX[d.Material.Name] and d.Material ~= Enum.Material.Plastic then
+				rec.mat = rec.mat or d.Material
+				pcall(function() d.Material = Enum.Material.SmoothPlastic end)
+			end
+			if (d:IsA("MeshPart") or d:IsA("UnionOperation") or d:IsA("PartOperation"))
+			and d.CollisionFidelity ~= Enum.CollisionFidelity.Box then
+				rec.colf = d.CollisionFidelity
+				pcall(function() d.CollisionFidelity = Enum.CollisionFidelity.Box end)
+			end
+			local gear = d:FindFirstAncestorOfClass("Accessory") or d:FindFirstAncestorOfClass("Tool")
+			if gear then
+				if rec.mat == nil then rec.mat = d.Material end
+				rec.col = d.Color
+				pcall(function()
+					d.Material = Enum.Material.SmoothPlastic
+					d.Color = S.OPT_GRAY
+				end)
+			else
+				if CONFIG.OptHideSmall and not d:IsA("Terrain") and rec.trp == nil then
+					local sz = d.Size
+					if math.max(sz.X, math.max(sz.Y, sz.Z)) <= S.OPT_SMALL then hideTrp() end
+				end
+			end
+		end
+	else
+		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
+			or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") then
+			if mid and d.Enabled then
+				rec.en = true
+				pcall(function() d.Enabled = false end)
+			end
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			if mid and d.Transparency < 1 then
+				rec.trp = d.Transparency
+				pcall(function() d.Transparency = 1 end)
+			end
+		elseif d:IsA("SpecialMesh") then
+			if mid and d.TextureId ~= "" then
+				rec.smtex = d.TextureId
+				pcall(function() d.TextureId = "" end)
+			end
+		elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Highlight")
+			or d:IsA("ViewportFrame") or d:IsA("Light") then
+			if maxed and d.Enabled then
+				rec.en = true
+				pcall(function() d.Enabled = false end)
+			end
+		end
+	end
+	S.opt.parts[d] = rec
+end
+
+function F.optimizerDrain(budget)
+	if not S.opt.on then return end
+	local q = S.opt.queue
+	if #q == 0 then return end
+	local n, lim = 0, (budget or 300)
+	while #q > 0 and n < lim do
+		local d = q[#q]
+		q[#q] = nil
+		if d and d.Parent then F.optProcess(d) end
+		n += 1
+	end
+end
+
+function F.optimizerSweep()
+	if S.opt.sweeping or not S.opt.on then return end
+	S.opt.sweeping = true
+	local ok, err = pcall(function()
+		local list = Workspace:GetDescendants()
+		local n = 0
+		for _, d in ipairs(list) do
+			if not S.opt.on then break end
+			F.optProcess(d)
+			n += 1
+			if n >= 250 then n = 0; task.wait() end
+		end
+		F.optimizerDrain(1500)
+	end)
+	S.opt.sweeping = false
+	if not ok then warn("[Flexzin] optimizer: " .. tostring(err)) end
+end
+
+function F.optimizerOn()
+	if S.opt.on then return end
+	S.opt.on = true
+	S.opt.parts = setmetatable({}, { __mode = "k" })
+	S.opt.queue = {}
+	local lvl = F.optLevel()
+	local mid = (lvl ~= "Soft")
+	local maxed = (lvl == "Max")
+	S.opt.light = {}
+	local function setLight(prop, val)
+		local o, cur = pcall(function() return Lighting[prop] end)
+		if o then
+			if S.opt.light[prop] == nil then S.opt.light[prop] = cur end
+			pcall(function() Lighting[prop] = val end)
+		end
+	end
+	setLight("GlobalShadows", false)
+	setLight("ShadowSoftness", 0)
+	setLight("FogEnd", CONFIG.OptFogEnd)
+	if mid then
+		setLight("EnvironmentDiffuseScale", 0)
+		setLight("EnvironmentSpecularScale", 0)
+		setLight("FogStart", math.min(90, CONFIG.OptFogEnd * 0.3))
+	end
+	if maxed then
+		setLight("Brightness", 1.25)
+		setLight("Ambient", Color3.fromRGB(115, 115, 115))
+		setLight("OutdoorAmbient", Color3.fromRGB(115, 115, 115))
+		setLight("ColorShift_Top", Color3.new(0, 0, 0))
+		setLight("ColorShift_Bottom", Color3.new(0, 0, 0))
+		setLight("ExposureCompensation", 0)
+		setLight("FogEnd", math.min(CONFIG.OptFogEnd, 380))
+	end
+	if mid then
+		S.opt.effects = {}
+		for _, e in ipairs(Lighting:GetChildren()) do
+			if e:IsA("PostEffect") and e.Enabled then
+				S.opt.effects[e] = true
+				pcall(function() e.Enabled = false end)
+			end
+		end
+		local atm = Lighting:FindFirstChildOfClass("Atmosphere")
+		if atm then
+			S.opt.atm = { obj = atm, Density = atm.Density, Haze = atm.Haze, Glare = atm.Glare }
+			pcall(function()
+				atm.Density = 0; atm.Haze = 0; atm.Glare = 0
+			end)
+		end
+		local t = Workspace:FindFirstChildOfClass("Terrain")
+		if t then
+			S.opt.terrain = {
+				obj = t, deco = t.Decoration, wave = t.WaterWaveSize,
+				refl = t.WaterReflectance, wtr = t.WaterTransparency,
+			}
+			pcall(function()
+				t.Decoration = false
+				t.WaterWaveSize = 0
+				t.WaterReflectance = 0
+				t.WaterTransparency = 1
+			end)
+		end
+	end
+	if maxed then
+		local sky = Lighting:FindFirstChildOfClass("Sky")
+		if sky then
+			S.opt.sky = { obj = sky, stars = sky.StarCount, bodies = sky.CelestialBodiesShown }
+			pcall(function()
+				sky.StarCount = 0
+				sky.CelestialBodiesShown = false
+			end)
+		end
+		if typeof(sethiddenproperty) == "function" then
+			local o, cur = pcall(function() return Lighting.Technology end)
+			if o and cur then
+				S.opt.tech = cur
+				pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Voxel)
+			end
+			local cam = F.getCam()
+			if cam then
+				local o2, cur2 = pcall(function() return cam.FarPlaneZ end)
+				if o2 and typeof(cur2) == "number" and cur2 > 0 then
+					S.opt.far = cur2
+					pcall(sethiddenproperty, cam, "FarPlaneZ", math.max(350, math.min(cur2, CONFIG.OptFogEnd * 1.6)))
+				end
+			end
+		end
+	end
+	if not S.opt.conn then
+		S.opt.conn = Workspace.DescendantAdded:Connect(function(d)
+			if not S.opt.on then return end
+			local q = S.opt.queue
+			if #q < 8000 then q[#q + 1] = d end
+		end)
+	end
+	task.spawn(function() pcall(F.optimizerSweep) end)
+	F.notify("Optimizer ON (" .. lvl .. ")")
+end
+
+function F.optimizerOff()
+	local wasOn = S.opt.on
+	S.opt.on = false
+	S.opt.queue = {}
+	if S.opt.conn then
+		pcall(function() S.opt.conn:Disconnect() end)
+		S.opt.conn = nil
+	end
+	if S.opt.sky then
+		local s = S.opt.sky
+		if s.obj and s.obj.Parent then
+			pcall(function()
+				s.obj.StarCount = s.stars
+				s.obj.CelestialBodiesShown = s.bodies
+			end)
+		end
+		S.opt.sky = nil
+	end
+	if S.opt.tech and typeof(sethiddenproperty) == "function" then
+		pcall(sethiddenproperty, Lighting, "Technology", S.opt.tech)
+		S.opt.tech = nil
+	end
+	if S.opt.far and typeof(sethiddenproperty) == "function" then
+		local cam = F.getCam()
+		if cam then pcall(sethiddenproperty, cam, "FarPlaneZ", S.opt.far) end
+		S.opt.far = nil
+	end
+	if S.opt.terrain then
+		local t = S.opt.terrain
+		if t.obj and t.obj.Parent then
+			pcall(function()
+				t.obj.Decoration = t.deco
+				t.obj.WaterWaveSize = t.wave
+				t.obj.WaterReflectance = t.refl
+				t.obj.WaterTransparency = t.wtr
+			end)
+		end
+		S.opt.terrain = nil
+	end
+	if S.opt.light then
+		for prop, val in pairs(S.opt.light) do
+			pcall(function() Lighting[prop] = val end)
+		end
+		S.opt.light = nil
+	end
+	if S.opt.effects then
+		for e, v in pairs(S.opt.effects) do
+			if e.Parent then pcall(function() e.Enabled = v end) end
+		end
+		S.opt.effects = nil
+	end
+	if S.opt.atm then
+		local a = S.opt.atm
+		if a.obj.Parent then
+			pcall(function()
+				a.obj.Density = a.Density
+				a.obj.Haze = a.Haze
+				a.obj.Glare = a.Glare
+			end)
+		end
+		S.opt.atm = nil
+	end
+	for obj, s in pairs(S.opt.parts) do
+		if obj.Parent then
+			if s.cs ~= nil then pcall(function() obj.CastShadow = s.cs end) end
+			if s.mat ~= nil then pcall(function() obj.Material = s.mat end) end
+			if s.rf ~= nil then pcall(function() obj.RenderFidelity = s.rf end) end
+			if s.tex ~= nil then pcall(function() obj.TextureID = s.tex end) end
+			if s.smtex ~= nil then pcall(function() obj.TextureId = s.smtex end) end
+			if s.ref ~= nil then pcall(function() obj.Reflectance = s.ref end) end
+			if s.en ~= nil then pcall(function() obj.Enabled = s.en end) end
+			if s.trp ~= nil then pcall(function() obj.Transparency = s.trp end) end
+			if s.col ~= nil then pcall(function() obj.Color = s.col end) end
+			if s.ds ~= nil then pcall(function() obj.DoubleSided = s.ds end) end
+			if s.colf ~= nil then pcall(function() obj.CollisionFidelity = s.colf end) end
+		end
+	end
+	S.opt.parts = setmetatable({}, { __mode = "k" })
+	S.opt.sweeping = false
+	S.charPartsCache = setmetatable({}, { __mode = "k" })
+	if wasOn then F.notify("Optimizer OFF") end
+end
+
+-- NIGHT SKY
+S.night = { on = false, sky = nil, skySaved = nil, skyCreated = false, savedLight = nil }
+S.NIGHT_TEXTURES = {
+	SkyboxBk = "rbxassetid://159454299", SkyboxDn = "rbxassetid://159454296",
+	SkyboxFt = "rbxassetid://159454293", SkyboxLf = "rbxassetid://159454286",
+	SkyboxRt = "rbxassetid://159454300", SkyboxUp = "rbxassetid://159454288",
+}
+S.NIGHT_SKY = { StarCount = CONFIG.NightStars, SunAngularSize = 0, MoonAngularSize = 14, CelestialBodiesShown = false }
+S.NIGHT_LIGHT = {
+	ClockTime = 0, Brightness = 1,
+	Ambient = Color3.fromRGB(22, 22, 32), OutdoorAmbient = Color3.fromRGB(22, 22, 32),
+	ColorShift_Top = Color3.fromRGB(24, 28, 44), ColorShift_Bottom = Color3.fromRGB(10, 10, 18),
+	FogColor = Color3.fromRGB(14, 16, 26),
+}
+
+function F.nightLightApply()
+	if not S.night.savedLight then return end
+	for prop in pairs(S.night.savedLight) do
+		local val = CONFIG.NightDarken and S.NIGHT_LIGHT[prop] or S.night.savedLight[prop]
+		if val ~= nil then pcall(function() Lighting[prop] = val end) end
+	end
+end
+
+function F.nightApply()
+	if not S.night.on then return end
+	local sky = S.night.sky
+	if not sky or not sky.Parent then return end
+	for prop, val in pairs(S.NIGHT_TEXTURES) do
+		pcall(function() if sky[prop] ~= val then sky[prop] = val end end)
+	end
+	for prop, val in pairs(S.NIGHT_SKY) do
+		pcall(function() if sky[prop] ~= val then sky[prop] = val end end)
+	end
+	if CONFIG.NightDarken then F.nightLightApply() end
+end
+
+function F.nightOn()
+	if S.night.on then return end
+	S.night.on = true
+	local sky = Lighting:FindFirstChildOfClass("Sky")
+	if sky then
+		S.night.sky = sky
+		S.night.skyCreated = false
+	else
+		local s = Instance.new("Sky")
+		s.Name = "FlexzinNightSky"
+		s.SkyboxBk = S.NIGHT_TEXTURES.SkyboxBk
+		s.SkyboxDn = S.NIGHT_TEXTURES.SkyboxDn
+		s.SkyboxFt = S.NIGHT_TEXTURES.SkyboxFt
+		s.SkyboxLf = S.NIGHT_TEXTURES.SkyboxLf
+		s.SkyboxRt = S.NIGHT_TEXTURES.SkyboxRt
+		s.SkyboxUp = S.NIGHT_TEXTURES.SkyboxUp
+		s.Parent = Lighting
+		S.night.sky = s
+		S.night.skyCreated = true
+	end
+	S.night.skySaved = {
+		SkyboxBk = S.night.sky.SkyboxBk, SkyboxDn = S.night.sky.SkyboxDn,
+		SkyboxFt = S.night.sky.SkyboxFt, SkyboxLf = S.night.sky.SkyboxLf,
+		SkyboxRt = S.night.sky.SkyboxRt, SkyboxUp = S.night.sky.SkyboxUp,
+		StarCount = S.night.sky.StarCount, SunAngularSize = S.night.sky.SunAngularSize,
+		MoonAngularSize = S.night.sky.MoonAngularSize, CelestialBodiesShown = S.night.sky.CelestialBodiesShown,
+	}
+	S.night.savedLight = {}
+	for prop in pairs(S.NIGHT_LIGHT) do
+		local o, cur = pcall(function() return Lighting[prop] end)
+		if o then S.night.savedLight[prop] = cur end
+	end
+	F.nightApply()
+	F.notify("Night sky ON")
+end
+
+function F.nightOff()
+	if not S.night.on then return end
+	S.night.on = false
+	if S.night.savedLight then
+		for prop, val in pairs(S.night.savedLight) do
+			if val ~= nil then pcall(function() Lighting[prop] = val end) end
+		end
+		S.night.savedLight = nil
+	end
+	local sky = S.night.sky
+	if sky then
+		if S.night.skyCreated then
+			pcall(function() sky:Destroy() end)
+		elseif sky.Parent and S.night.skySaved then
+			local sv = S.night.skySaved
+			pcall(function()
+				sky.SkyboxBk = sv.SkyboxBk; sky.SkyboxDn = sv.SkyboxDn
+				sky.SkyboxFt = sv.SkyboxFt; sky.SkyboxLf = sv.SkyboxLf
+				sky.SkyboxRt = sv.SkyboxRt; sky.SkyboxUp = sv.SkyboxUp
+				sky.StarCount = sv.StarCount; sky.SunAngularSize = sv.SunAngularSize
+				sky.MoonAngularSize = sv.MoonAngularSize
+				sky.CelestialBodiesShown = sv.CelestialBodiesShown
+			end)
+		end
+	end
+	S.night.sky, S.night.skySaved, S.night.skyCreated = nil, nil, false
+	F.notify("Night sky OFF")
+end
+
+-- FPS UNLOCK
+S.FPS_TARGET = 120
+S.fpsU = { saved = nil, target = nil }
+
+function F.fpsMethods()
+	local list = {}
+	if typeof(setfpscap) == "function" then list[#list + 1] = "setfpscap" end
+	if typeof(syn) == "table" and typeof(syn.set_fps_cap) == "function" then list[#list + 1] = "syn" end
+	if typeof(sethiddenproperty) == "function" then list[#list + 1] = "hidden" end
+	if typeof(settings) == "function" then list[#list + 1] = "settings" end
+	return list
+end
+
+function F.fpsTargets()
+	local t = { RunService, game, Workspace }
+	local ugs = getUGS()
+	if ugs then t[#t + 1] = ugs end
+	return t
+end
+
+function F.fpsSet(n)
+	local ok = false
+	if typeof(setfpscap) == "function" then
+		if pcall(setfpscap, n) then ok = true end
+	end
+	if typeof(syn) == "table" and typeof(syn.set_fps_cap) == "function" then
+		if pcall(syn.set_fps_cap, n) then ok = true end
+	end
+	if typeof(sethiddenproperty) == "function" then
+		for _, t in ipairs(F.fpsTargets()) do
+			if pcall(sethiddenproperty, t, "FrameRateCap", n) then ok = true end
+			if pcall(sethiddenproperty, t, "FramerateCap", n) then ok = true end
+		end
+	end
+	if typeof(settings) == "function" then
+		pcall(function()
+			local s = settings()
+			if s and s.Rendering and s.Rendering.FramerateCap ~= nil then
+				s.Rendering.FramerateCap = n
+				ok = true
+			end
+		end)
+	end
+	return ok
+end
+
+function F.fpsGet()
+	if typeof(getfpscap) == "function" then
+		local o, v = pcall(getfpscap)
+		if o and typeof(v) == "number" and v > 0 then return v end
+	end
+	if typeof(gethiddenproperty) == "function" then
+		for _, t in ipairs(F.fpsTargets()) do
+			local o, v = pcall(gethiddenproperty, t, "FrameRateCap")
+			if o and typeof(v) == "number" and v > 0 then return v end
+			local o2, v2 = pcall(gethiddenproperty, t, "FramerateCap")
+			if o2 and typeof(v2) == "number" and v2 > 0 then return v2 end
+		end
+	end
+	return nil
+end
+
+function F.fpsVerify()
+	task.delay(1.6, function()
+		if not State.FpsUnlock then return end
+		local real = math.floor(T.fps + 0.5)
+		if real < 62 then
+			F.notify("Real FPS: " .. real .. " (device limited)", false)
+		else
+			F.notify("Real FPS: " .. real)
+		end
+	end)
+end
+
+function F.fpsUnlockOn()
+	local methods = F.fpsMethods()
+	if #methods == 0 then
+		F.notify("FPS: no method found", false)
+		return
+	end
+	if S.fpsU.saved == nil then S.fpsU.saved = F.fpsGet() or 60 end
+	S.fpsU.target = S.FPS_TARGET
+	F.fpsSet(S.FPS_TARGET)
+	local back = F.fpsGet()
+	F.notify("FPS: 120 unlocked" .. (back and (" [" .. tostring(back) .. "]") or ""))
+	F.fpsVerify()
+end
+
+function F.fpsUnlockOff(quiet)
+	if S.fpsU.saved then F.fpsSet(S.fpsU.saved) end
+	S.fpsU.saved = nil
+	S.fpsU.target = nil
+	if not quiet then F.notify("FPS cap restored") end
+end
+
 local weaponMap = {}
 local attrMap = {}
 
@@ -1878,8 +2894,6 @@ function F.scanWeapon()
 	if char then roots[#roots + 1] = char end
 	local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
 	if bp then roots[#roots + 1] = bp end
-	roots[#roots + 1] = LocalPlayer
-
 	for _, root in ipairs(roots) do
 		local okD, descs = pcall(function() return root:GetDescendants() end)
 		if okD and descs then
@@ -1895,7 +2909,6 @@ function F.scanWeapon()
 						weaponMap[d] = { orig = d.Value, kind = k }
 					end
 				end
-
 				local okA, attrs = pcall(function() return d:GetAttributes() end)
 				if okA and attrs then
 					for name, val in pairs(attrs) do
@@ -1953,7 +2966,6 @@ function F.applyWeapon()
 			weaponMap[v] = nil
 		end
 	end
-
 	for key, t in pairs(attrMap) do
 		if t.obj.Parent then
 			if t.kind == "fire" and State.FastFire then
@@ -1972,7 +2984,6 @@ function F.applyWeapon()
 			attrMap[key] = nil
 		end
 	end
-
 	if State.FastFire or State.NoReload then
 		F.eachTool(function(tool)
 			if not tool.Enabled then pcall(function() tool.Enabled = true end) end
@@ -1989,7 +3000,6 @@ function F.restoreWeapon(kind)
 		end
 	end
 	for _, v in ipairs(rem) do weaponMap[v] = nil end
-
 	local remA = {}
 	for key, t in pairs(attrMap) do
 		if t.kind == kind then
@@ -2034,11 +3044,16 @@ function F.reloadAnimStep()
 	end
 end
 
-F.bind(LocalPlayer.CharacterAdded, function()
+F.bind(LocalPlayer.CharacterAdded, function(c)
 	task.wait(0.6)
+	if c then
+		S.charPartsCache[c] = nil
+		S.bonesCache[c] = nil
+	end
 	pcall(F.updateFilter)
 	pcall(F.bindAnimator)
 	pcall(F.scanToolsFire)
+	pcall(F.recomputeDisc)
 	if State.Speed then F.applySpeed(true) end
 	if State.Fly then F.startFly() end
 	if State.Spin then F.startSpin() end
@@ -2071,8 +3086,131 @@ L.ROWS = 6
 L.contentH = L.ROWS * L.BTN_H + (L.ROWS - 1) * L.BTN_GAP
 L.menuH = L.HEADER_H + 12 + L.TAB_H + L.contentH + L.PAD
 
+S.menuBase = Vector2.new(14, 14 + TOPBAR)
+S.anim = { active = false, dir = 1, t = 0, dur = 0.46, s = 0.62, stretch = 0, prev = 0.62, from = 0.62 }
+
+function F.applyMenuTransform()
+	local a = S.anim
+	local s = a.s or 1
+	local st = a.stretch or 0
+	local sx = s * (1 - st * 0.7)
+	local sy = s * (1 + st)
+	local w = math.max(24, L.MENU_W * sx)
+	local h = math.max(24, L.menuH * sy)
+	U.main.Size = UDim2.fromOffset(math.floor(w + 0.5), math.floor(h + 0.5))
+	local ox = (L.MENU_W - w) * 0.5
+	local oy = (L.menuH - h) * 0.5
+	U.main.Position = UDim2.fromOffset(
+		math.floor(S.menuBase.X + ox + 0.5),
+		math.floor(S.menuBase.Y + oy + 0.5)
+	)
+end
+
+function F.animStep(dt)
+	local a = S.anim
+	if not a.active then return end
+	dt = dt or 1 / 60
+	a.t = a.t + dt / a.dur
+	local t = math.clamp(a.t, 0, 1)
+	local s
+	if a.dir > 0 then
+		s = a.from + (1 - a.from) * F.easeOutBack(t)
+	else
+		s = a.from + (0.62 - a.from) * F.easeInBack(t)
+	end
+	local vel = (s - a.prev) / math.max(dt, 1e-4)
+	a.prev = s
+	a.s = s
+	a.stretch = math.clamp(vel * 0.05, -0.15, 0.15)
+	F.applyMenuTransform()
+	local fade = math.min(1, t * 1.7)
+	if a.dir > 0 then
+		U.main.BackgroundTransparency = 0.12 + 0.88 * (1 - fade)
+	else
+		U.main.BackgroundTransparency = 0.12 + 0.88 * fade
+	end
+	if U.mainCorner then
+		U.mainCorner.CornerRadius = UDim.new(0, 22 + 40 * (1 - math.min(1, t * 1.5)))
+	end
+	if a.t >= 1 then
+		a.active = false
+		a.stretch = 0
+		if a.dir > 0 then
+			a.s = 1
+			U.main.BackgroundTransparency = 0.12
+			if U.mainCorner then U.mainCorner.CornerRadius = UDim.new(0, 22) end
+		else
+			a.s = 0.62
+			U.main.BackgroundTransparency = 1
+		end
+		F.applyMenuTransform()
+	end
+end
+
+function F.menuRipple(count)
+	if not U.main.Visible then return end
+	local center = U.main.AbsolutePosition + U.main.AbsoluteSize * 0.5
+	local goal = math.max(U.main.AbsoluteSize.X, U.main.AbsoluteSize.Y)
+	for i = 1, (count or 2) do
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromOffset(center.X, center.Y)
+		f.Size = UDim2.fromOffset(24, 24)
+		f.BackgroundColor3 = C.ACCENT
+		f.BackgroundTransparency = 0.72
+		f.BorderSizePixel = 0
+		f.ZIndex = 4
+		f.Parent = root
+		F.rounded(f, 9999)
+		local st = Instance.new("UIStroke")
+		st.Color = C.ACCENT_L
+		st.Thickness = 1.2
+		st.Transparency = 0.35
+		st.Parent = f
+		local size = goal * (1.25 + i * 0.16)
+		task.delay((i - 1) * 0.07, function()
+			if not f.Parent then return end
+			F.tween(f, { Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1 }, 0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			F.tween(st, { Transparency = 1 }, 0.6, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			task.delay(0.65, function() if f.Parent then f:Destroy() end end)
+		end)
+	end
+end
+
+function F.staggerIn()
+	local page
+	for _, p in pairs(U.pages) do if p.Visible then page = p end end
+	if not page then return end
+	local i = 0
+	for _, ch in ipairs(page:GetChildren()) do
+		if ch:IsA("GuiObject") then
+			i += 1
+			local base = ch.BackgroundTransparency
+			ch.BackgroundTransparency = 1
+			task.delay(0.06 + i * 0.022, function()
+				if ch.Parent then
+					F.tween(ch, { BackgroundTransparency = base }, 0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+				end
+			end)
+		end
+	end
+	if U.header then
+		U.header.TextTransparency = 1
+		F.tween(U.header, { TextTransparency = 0 }, 0.3)
+	end
+	if U.tabBar then
+		for _, b in ipairs(U.tabBar:GetChildren()) do
+			if b:IsA("TextButton") then
+				b.TextTransparency = 1
+				F.tween(b, { TextTransparency = 0 }, 0.32)
+			end
+		end
+	end
+end
+
 U.accentText, U.accentLightText, U.accentFill, U.accentStroke, U.accentDarkFill = {}, {}, {}, {}, {}
 U.allToggles, U.allSliders = {}, {}
+U.toggleRender = {}
 function F.regText(o) U.accentText[#U.accentText + 1] = o end
 function F.regTextL(o) U.accentLightText[#U.accentLightText + 1] = o end
 function F.regFill(o) U.accentFill[#U.accentFill + 1] = o end
@@ -2081,7 +3219,7 @@ function F.regDark(o) U.accentDarkFill[#U.accentDarkFill + 1] = o end
 
 U.streamPeek = Instance.new("TextButton")
 U.streamPeek.AnchorPoint = Vector2.new(0, 1)
-U.streamPeek.Position = UDim2.new(0, 14, 1, -14)
+U.streamPeek.Position = UDim2.new(0, 14, 1, -46)
 U.streamPeek.Size = UDim2.fromOffset(IS_MOBILE and 44 or 32, IS_MOBILE and 44 or 32)
 U.streamPeek.BackgroundColor3 = C.BG
 U.streamPeek.BackgroundTransparency = 0.4
@@ -2098,10 +3236,7 @@ F.rounded(U.streamPeek, 9999)
 F.rim(U.streamPeek, C.ACCENT, 0.5)
 F.pressFx(U.streamPeek)
 F.regText(U.streamPeek)
-
-U.streamPeek.MouseButton1Click:Connect(function()
-	F.setStreamMode(false)
-end)
+U.streamPeek.MouseButton1Click:Connect(function() F.setStreamMode(false) end)
 
 U.fovCircle = Instance.new("Frame")
 U.fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2128,14 +3263,120 @@ U.lockDot.ZIndex = 4
 U.lockDot.Parent = root
 F.rounded(U.lockDot, 9999)
 
+U.crosshair = Instance.new("Frame")
+U.crosshair.Name = "Crosshair"
+U.crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
+U.crosshair.Size = UDim2.fromOffset(CONFIG.CrosshairSize, CONFIG.CrosshairSize)
+U.crosshair.Position = UDim2.fromOffset(SCREEN_SIZE.X / 2, SCREEN_SIZE.Y / 2)
+U.crosshair.BackgroundTransparency = 1
+U.crosshair.BorderSizePixel = 0
+U.crosshair.Visible = false
+U.crosshair.ZIndex = 4
+U.crosshair.Parent = root
+U.crossBars = {}
+U.crossGlow = {}
+
+function F.buildCrosshair()
+	if not U.crosshair then return end
+	for _, b in ipairs(U.crossBars) do b.obj:Destroy() end
+	for _, b in ipairs(U.crossGlow) do b.obj:Destroy() end
+	U.crossBars = {}
+	U.crossGlow = {}
+	local t   = CONFIG.CrosshairThickness
+	local len = CONFIG.CrosshairSize * 0.38
+	local gap = CONFIG.CrosshairGap
+	local col = CONFIG.CrosshairColor
+	U.crosshair.Size = UDim2.fromOffset(CONFIG.CrosshairSize, CONFIG.CrosshairSize)
+	local function mk(sx, sy, px, py, trp)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Size = UDim2.fromOffset(sx, sy)
+		f.Position = UDim2.new(0.5, px, 0.5, py)
+		f.BackgroundColor3 = col
+		f.BackgroundTransparency = trp or 0
+		f.BorderSizePixel = 0
+		f.ZIndex = 4
+		f.Parent = U.crosshair
+		F.rounded(f, 9999)
+		return f
+	end
+	local function bars(store, ex, trp)
+		local l = len + ex
+		local tt = t + ex
+		store[#store + 1] = { obj = mk(tt, l, 0, -(gap + len / 2), trp), base = trp }
+		store[#store + 1] = { obj = mk(tt, l, 0, (gap + len / 2), trp), base = trp }
+		store[#store + 1] = { obj = mk(l, tt, -(gap + len / 2), 0, trp), base = trp }
+		store[#store + 1] = { obj = mk(l, tt, (gap + len / 2), 0, trp), base = trp }
+	end
+	if CONFIG.CrosshairGlow then
+		bars(U.crossGlow, 6, 0.86)
+		bars(U.crossGlow, 3, 0.68)
+	end
+	bars(U.crossBars, 0, 0)
+end
+F.buildCrosshair()
+
+function F.crosshairStep(dt)
+	if not U.crosshair then return end
+	if not State.Crosshair or CONFIG.StreamMode then
+		U.crosshair.Visible = false
+		S.crossPos = nil
+		return
+	end
+	U.crosshair.Visible = true
+	local goal
+	if State.CrosshairFollow and S.curTarget and S.curTarget.Parent then
+		local sp = F.worldToScreen(S.curTarget.Position)
+		if sp then goal = sp end
+	end
+	if not goal then goal = F.getAimPoint() end
+	if not S.crossPos then
+		S.crossPos = goal
+	else
+		local k = math.clamp((dt or 1 / 60) * 16, 0, 1)
+		S.crossPos = S.crossPos:Lerp(goal, k)
+	end
+	U.crosshair.Position = UDim2.fromOffset(
+		math.floor(S.crossPos.X + 0.5),
+		math.floor(S.crossPos.Y + 0.5)
+	)
+	if CONFIG.CrosshairSpin then
+		local spd = tonumber(CONFIG.CrosshairSpinSpeed) or 90
+		U.crosshair.Rotation = (U.crosshair.Rotation + spd * (dt or 1 / 60)) % 360
+	end
+	local locked = State.CrosshairFollow and S.curTarget and S.curTarget.Parent
+	local col
+	if locked and CONFIG.CrosshairLockColor then
+		col = CONFIG.CrosshairColor:Lerp(Color3.new(1, 1, 1), 0.5)
+	else
+		col = CONFIG.CrosshairColor
+	end
+	for _, e in ipairs(U.crossBars) do
+		if e.obj.BackgroundColor3 ~= col then e.obj.BackgroundColor3 = col end
+	end
+	if #U.crossGlow > 0 then
+		local pulse = 0.5 + 0.5 * math.sin(os.clock() * 3.6)
+		if locked then pulse = 1 end
+		for _, e in ipairs(U.crossGlow) do
+			local want = e.base - (e.base * 0.25 * pulse)
+			if math.abs(e.obj.BackgroundTransparency - want) > 0.01 then
+				e.obj.BackgroundTransparency = want
+			end
+			if e.obj.BackgroundColor3 ~= col then e.obj.BackgroundColor3 = col end
+		end
+	end
+end
+
 U.main = Instance.new("Frame")
 U.main.Name = "Menu"
-U.main.Position = UDim2.fromOffset(14, 14 + TOPBAR)
-U.main.Size = UDim2.fromOffset(L.MENU_W, L.menuH)
+U.main.Position = UDim2.fromOffset(S.menuBase.X, S.menuBase.Y)
+U.main.Size = UDim2.fromOffset(L.MENU_W * S.anim.s, L.menuH * S.anim.s)
 U.main.ZIndex = 5
 U.main.Visible = true
+U.main.ClipsDescendants = true
 U.main.Parent = root
 F.glassify(U.main, 22, C.BG, 0.12)
+U.mainCorner = U.main:FindFirstChildOfClass("UICorner")
 
 U.uiScale = Instance.new("UIScale")
 U.uiScale.Scale = 1
@@ -2155,7 +3396,6 @@ do
 	accentBar.Parent = U.main
 	F.rounded(accentBar, 9999)
 	F.regFill(accentBar)
-
 	local dot = Instance.new("Frame")
 	dot.Size = UDim2.fromOffset(9, 9)
 	dot.Position = UDim2.fromOffset(16, L.HEADER_H / 2 - 4.5)
@@ -2168,7 +3408,6 @@ do
 	local dg = Instance.new("UIGradient")
 	dg.Color = ColorSequence.new(C.ACCENT_L, C.ACCENT)
 	dg.Parent = dot
-
 	local divider = Instance.new("Frame")
 	divider.Size = UDim2.new(1, -20, 0, 1)
 	divider.Position = UDim2.new(0, 10, 0, L.HEADER_H)
@@ -2200,7 +3439,7 @@ verTag.BackgroundTransparency = 1
 verTag.Font = Enum.Font.GothamBold
 verTag.TextSize = 11
 verTag.TextColor3 = C.SUB
-verTag.Text = "v46"
+verTag.Text = "v49.6"
 verTag.ZIndex = 7
 verTag.Parent = U.main
 
@@ -2251,7 +3490,7 @@ F.regStroke(pillStroke)
 
 U.content = Instance.new("Frame")
 U.content.Position = UDim2.new(0, L.PAD, 0, L.HEADER_H + 12 + L.TAB_H)
-U.content.Size = UDim2.new(1, -L.PAD * 2, 0, L.contentH)
+U.content.Size = UDim2.new(1, -L.PAD * 2, 1, -(L.HEADER_H + 12 + L.TAB_H + L.PAD))
 U.content.BackgroundTransparency = 1
 U.content.ZIndex = 7
 U.content.Parent = U.main
@@ -2263,7 +3502,8 @@ U.contentScale.Parent = U.content
 U.pages, U.tabButtons = {}, {}
 U.holdStops = {}
 U.tpRows = {}
-local TAB_ORDER = { "AIMBOT", "ESP", "MISC", "CONFIG" }
+U.currentTab = "AIMBOT"
+local TAB_ORDER = { "AIMBOT", "ESP", "TEAM", "MISC", "CONFIG" }
 local TAB_N = #TAB_ORDER
 local TAB_GAP = 6
 
@@ -2272,20 +3512,34 @@ function F.movePill(name)
 	for i, n in ipairs(TAB_ORDER) do if n == name then idx = i end end
 	local barW = L.MENU_W - L.PAD * 2
 	local tabW = (barW - TAB_GAP * (TAB_N - 1)) / TAB_N
-	U.tabPill.Size = UDim2.new(0, tabW, 0, L.TAB_H)
+	U.tabPill.Size = UDim2.new(0, tabW * 0.82, 0, L.TAB_H)
+	F.spring(U.tabPill, { Size = UDim2.new(0, tabW, 0, L.TAB_H) }, 0.5)
 	local x = (idx - 1) * (tabW + TAB_GAP)
-	F.spring(U.tabPill, { Position = UDim2.new(0, L.PAD + x, 0, L.HEADER_H + 8) }, 0.42)
+	F.spring(U.tabPill, { Position = UDim2.new(0, L.PAD + x, 0, L.HEADER_H + 8) }, 0.5)
 end
 
 function F.setTab(name)
+	local oldIdx, newIdx = 1, 1
+	for i, n in ipairs(TAB_ORDER) do
+		if n == U.currentTab then oldIdx = i end
+		if n == name then newIdx = i end
+	end
+	U.currentTab = name
 	for k, p in pairs(U.pages) do p.Visible = (k == name) end
 	for k, b in pairs(U.tabButtons) do
 		local on = k == name
-		F.tween(b, { TextColor3 = on and C.ACCENT_L or C.SUB }, 0.15)
+		F.tween(b, { TextColor3 = on and C.ACCENT_L or C.SUB }, 0.16)
 	end
 	F.movePill(name)
-	U.contentScale.Scale = 0.94
-	F.spring(U.contentScale, { Scale = 1 }, 0.42)
+	local page = U.pages[name]
+	if page then
+		local dir = (newIdx >= oldIdx) and 1 or -1
+		page.Position = UDim2.fromOffset(dir * 18, 0)
+		F.spring(page, { Position = UDim2.fromOffset(0, 0) }, 0.55)
+	end
+	U.contentScale.Scale = 0.9
+	F.spring(U.contentScale, { Scale = 1 }, 0.6)
+	if name == "TEAM" and F.refreshTeamPage then pcall(F.refreshTeamPage) end
 end
 
 function F.makeTab(name, order)
@@ -2302,7 +3556,6 @@ function F.makeTab(name, order)
 	btn.ZIndex = 8
 	btn.Parent = U.tabBar
 	F.pressFx(btn)
-
 	local page = Instance.new("ScrollingFrame")
 	page.Size = UDim2.new(1, 0, 1, 0)
 	page.BackgroundTransparency = 1
@@ -2318,7 +3571,6 @@ function F.makeTab(name, order)
 	lay.Padding = UDim.new(0, L.BTN_GAP)
 	lay.SortOrder = Enum.SortOrder.LayoutOrder
 	lay.Parent = page
-
 	U.tabButtons[name] = btn
 	U.pages[name] = page
 	btn.MouseButton1Click:Connect(function() F.setTab(name) end)
@@ -2327,8 +3579,9 @@ end
 
 U.pageAimbot = F.makeTab("AIMBOT", 1)
 U.pageEsp    = F.makeTab("ESP", 2)
-U.pageMisc   = F.makeTab("MISC", 3)
-U.pageConfig = F.makeTab("CONFIG", 4)
+U.pageTeam   = F.makeTab("TEAM", 3)
+U.pageMisc   = F.makeTab("MISC", 4)
+U.pageConfig = F.makeTab("CONFIG", 5)
 
 function F.makeButton(parent, text, order, indent)
 	local b = Instance.new("TextButton")
@@ -2381,7 +3634,6 @@ end
 
 function F.makeToggle(parent, order, label, get, set)
 	local b = F.makeButton(parent, label, order)
-
 	local ind = Instance.new("Frame")
 	ind.AnchorPoint = Vector2.new(1, 0.5)
 	ind.Position = UDim2.new(1, -10, 0.5, 0)
@@ -2391,7 +3643,6 @@ function F.makeToggle(parent, order, label, get, set)
 	ind.ZIndex = 9
 	ind.Parent = b
 	F.rounded(ind, 9999)
-
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0, 0.5)
 	knob.Position = UDim2.new(0, 2, 0.5, 0)
@@ -2401,7 +3652,9 @@ function F.makeToggle(parent, order, label, get, set)
 	knob.ZIndex = 10
 	knob.Parent = ind
 	F.rounded(knob, 9999)
-
+	local ksc = Instance.new("UIScale")
+	ksc.Scale = 1
+	ksc.Parent = knob
 	local function render(animate)
 		local on = get()
 		local indCol = on and C.ACCENT_D or Color3.fromRGB(46, 46, 56)
@@ -2410,9 +3663,11 @@ function F.makeToggle(parent, order, label, get, set)
 		local txtCol = on and C.ACCENT_L or C.TEXT
 		local bgTrans = on and 0.8 or 0.94
 		if animate then
-			F.tween(ind, { BackgroundColor3 = indCol }, 0.14)
-			F.spring(knob, { BackgroundColor3 = knobCol, Position = knobPos }, 0.42)
-			F.tween(b, { TextColor3 = txtCol, BackgroundTransparency = bgTrans }, 0.16)
+			F.tween(ind, { BackgroundColor3 = indCol }, 0.16)
+			F.spring(knob, { BackgroundColor3 = knobCol, Position = knobPos }, 0.5)
+			F.tween(b, { TextColor3 = txtCol, BackgroundTransparency = bgTrans }, 0.18)
+			ksc.Scale = 1.3
+			F.spring(ksc, { Scale = 1 }, 0.5)
 		else
 			ind.BackgroundColor3 = indCol
 			knob.BackgroundColor3 = knobCol
@@ -2423,6 +3678,7 @@ function F.makeToggle(parent, order, label, get, set)
 	end
 	render(false)
 	U.allToggles[#U.allToggles + 1] = render
+	U.toggleRender[b] = render
 	b.MouseButton1Click:Connect(function()
 		local nv = not get()
 		set(nv)
@@ -2443,7 +3699,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	row.Parent = parent
 	F.rounded(row, 12)
 	F.rim(row, Color3.fromRGB(255, 255, 255), 0.93)
-
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.new(1, -24, 0, 16)
 	label.Position = UDim2.fromOffset(12, 6)
@@ -2455,7 +3710,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	label.Text = text
 	label.ZIndex = 9
 	label.Parent = row
-
 	local track = Instance.new("Frame")
 	track.AnchorPoint = Vector2.new(0, 0.5)
 	track.Position = UDim2.new(0, 12, 1, -16)
@@ -2466,7 +3720,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	track.ZIndex = 9
 	track.Parent = row
 	F.rounded(track, 9999)
-
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.new(0, 0, 1, 0)
 	fill.BackgroundColor3 = C.ACCENT
@@ -2475,7 +3728,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	fill.Parent = track
 	F.rounded(fill, 9999)
 	F.regFill(fill)
-
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(0, 0, 0.5, 0)
@@ -2486,7 +3738,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	knob.Parent = track
 	F.rounded(knob, 9999)
 	F.rim(knob, Color3.fromRGB(255, 255, 255), 0.15)
-
 	local hit = Instance.new("TextButton")
 	hit.Size = UDim2.new(1, 0, 1, 0)
 	hit.BackgroundTransparency = 1
@@ -2494,18 +3745,15 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 	hit.AutoButtonColor = false
 	hit.ZIndex = 12
 	hit.Parent = row
-
 	local dragging = false
 	local mode = "none"
 	local startX, startY = 0, 0
 	local scrollAnc = nil
-
 	local function setScroll(on)
 		if scrollAnc and scrollAnc.Parent then
 			if scrollAnc.ScrollingEnabled ~= on then scrollAnc.ScrollingEnabled = on end
 		end
 	end
-
 	local function render()
 		local v = get()
 		local alpha = (max > min) and (v - min) / (max - min) or 0
@@ -2514,7 +3762,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
 		label.Text = text .. ": " .. (fmt and fmt(v) or tostring(v))
 	end
-
 	local function setFromX(absX)
 		local ta = track.AbsolutePosition
 		local tw = track.AbsoluteSize.X
@@ -2526,7 +3773,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 		set(v)
 		render()
 	end
-
 	hit.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1
 		or i.UserInputType == Enum.UserInputType.Touch then
@@ -2536,7 +3782,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 			scrollAnc = row:FindFirstAncestorOfClass("ScrollingFrame")
 		end
 	end)
-
 	F.bind(UserInputService.InputChanged, function(i)
 		if not dragging then return end
 		if i.UserInputType ~= Enum.UserInputType.MouseMovement
@@ -2548,7 +3793,7 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 			if math.abs(dx) >= math.abs(dy) then
 				mode = "slide"
 				setScroll(false)
-				F.spring(knob, { Size = UDim2.fromOffset(20, 20) }, 0.3)
+				F.spring(knob, { Size = UDim2.fromOffset(20, 20) }, 0.32)
 				setFromX(i.Position.X)
 			else
 				mode = "scroll"
@@ -2558,7 +3803,6 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 			setFromX(i.Position.X)
 		end
 	end)
-
 	F.bind(UserInputService.InputEnded, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1
 		and i.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -2569,9 +3813,8 @@ function F.makeSlider(parent, order, text, get, set, min, max, step, fmt)
 		dragging = false
 		mode = "none"
 		setScroll(true)
-		F.spring(knob, { Size = UDim2.fromOffset(16, 16) }, 0.3)
+		F.spring(knob, { Size = UDim2.fromOffset(16, 16) }, 0.32)
 	end)
-
 	render()
 	U.allSliders[#U.allSliders + 1] = render
 	return { row = row, render = render, label = label }
@@ -2595,6 +3838,7 @@ F.makeToggle(U.pageAimbot, 1, "Master Switch", function() return State.Aimbot en
 	State.Aimbot = v
 	if v and CONFIG.Mode == "Silent" and not CONFIG.Hooks then
 		CONFIG.Hooks = true
+		if U.hooksToggle and U.toggleRender[U.hooksToggle] then U.toggleRender[U.hooksToggle](true) end
 		pcall(F.installSilentHooks)
 	end
 	pcall(F.refreshModeUI)
@@ -2603,11 +3847,11 @@ end)
 U.modeBtn = F.makeButton(U.pageAimbot, "Mode: " .. CONFIG.Mode, 2, 14)
 U.modeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.modeBtn)
-U.modeBtn.Visible = true
 U.modeBtn.MouseButton1Click:Connect(function()
 	CONFIG.Mode = (CONFIG.Mode == "Vectored") and "Silent" or "Vectored"
 	if CONFIG.Mode == "Silent" and not CONFIG.Hooks then
 		CONFIG.Hooks = true
+		if U.hooksToggle and U.toggleRender[U.hooksToggle] then U.toggleRender[U.hooksToggle](true) end
 		pcall(F.installSilentHooks)
 	end
 	F.refreshModeUI()
@@ -2650,9 +3894,17 @@ U.fovSlider = F.makeSlider(U.pageAimbot, 6, "FOV", function() return CONFIG.FOV 
 	F.refreshFov()
 end, CONFIG.FOVMin, CONFIG.FOVMax, 5, function(v) return tostring(math.floor(v + 0.5)) end)
 
-U.speedSlider = F.makeSlider(U.pageAimbot, 7, "Aim speed", function() return CONFIG.AimSpeed end, function(v)
+U.aimSpeedSlider = F.makeSlider(U.pageAimbot, 7, "Aim speed", function() return CONFIG.AimSpeed end, function(v)
 	CONFIG.AimSpeed = v
-end, 1, 300, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+	if F.isMaxSpeed() then
+		U.aimSpeedSlider.label.Text = "Aim speed: MAX (lock)"
+	else
+		U.aimSpeedSlider.label.Text = "Aim speed: " .. tostring(math.floor(v + 0.5))
+	end
+end, 1, CONFIG.AimSpeedMax, 5, function(v)
+	if v >= CONFIG.AimSpeedMax then return "MAX (lock)" end
+	return tostring(math.floor(v + 0.5))
+end)
 
 U.distSlider = F.makeSlider(U.pageAimbot, 8, "Distance", function() return CONFIG.MaxDistance end, function(v)
 	CONFIG.MaxDistance = v
@@ -2674,27 +3926,33 @@ end)
 F.makeToggle(U.pageAimbot, 10, "Show FOV", function() return CONFIG.ShowFov end, function(v) CONFIG.ShowFov = v end)
 F.makeToggle(U.pageAimbot, 11, "Only in FOV", function() return CONFIG.SoloFOV end, function(v) CONFIG.SoloFOV = v end)
 F.makeToggle(U.pageAimbot, 12, "Ignore team", function() return CONFIG.TeamCheck end, function(v) CONFIG.TeamCheck = v end)
-F.makeToggle(U.pageAimbot, 13, "Ignore walls", function() return CONFIG.WallCheck end, function(v) CONFIG.WallCheck = v end)
+F.makeToggle(U.pageAimbot, 13, "Ignore walls (target)", function() return CONFIG.AimIgnoreWalls end, function(v) CONFIG.AimIgnoreWalls = v end)
 F.makeToggle(U.pageAimbot, 14, "Aim at cursor", function() return CONFIG.AimAtMouse end, function(v) CONFIG.AimAtMouse = v end)
 F.makeToggle(U.pageAimbot, 15, "Sticky target", function() return CONFIG.Sticky end, function(v) CONFIG.Sticky = v end)
 
 -- ESP
-F.makeToggle(U.pageEsp, 1, "ESP box", function() return State.EspBox end, function(v) State.EspBox = v end)
-F.makeToggle(U.pageEsp, 2, "ESP name", function() return State.EspName end, function(v) State.EspName = v end)
-F.makeToggle(U.pageEsp, 3, "ESP health", function() return State.EspHealth end, function(v) State.EspHealth = v end)
-F.makeToggle(U.pageEsp, 4, "ESP line", function() return State.EspLine end, function(v) State.EspLine = v end)
-F.makeToggle(U.pageEsp, 5, "Chams", function() return State.EspHighlight end, function(v) State.EspHighlight = v end)
-F.makeToggle(U.pageEsp, 6, "Skeleton", function() return State.EspSkeleton end, function(v) State.EspSkeleton = v end)
-F.makeToggle(U.pageEsp, 7, "ESP bots", function() return State.EspBots end, function(v) State.EspBots = v end)
-F.makeToggle(U.pageEsp, 8, "Ignore team", function() return CONFIG.EspTeamCheck end, function(v) CONFIG.EspTeamCheck = v end)
-F.makeToggle(U.pageEsp, 9, "Enemy counter", function() return State.EspCount end, function(v) State.EspCount = v end)
-F.makeToggle(U.pageEsp, 10, "Counter: include bots", function() return State.CountBots end, function(v) State.CountBots = v end)
+F.makeToggle(U.pageEsp, 1, "Esp Line", function() return State.EspLine end, function(v) State.EspLine = v end)
+F.makeToggle(U.pageEsp, 2, "Esp Name", function() return State.EspName end, function(v) State.EspName = v end)
+F.makeToggle(U.pageEsp, 3, "Esp Box", function() return State.EspBox end, function(v) State.EspBox = v end)
+F.makeToggle(U.pageEsp, 4, "Esp Skeleton", function() return State.EspSkeleton end, function(v) State.EspSkeleton = v end)
+F.makeToggle(U.pageEsp, 5, "Esp Distance", function() return State.EspDist end, function(v) State.EspDist = v end)
+F.makeToggle(U.pageEsp, 6, "ESP health", function() return State.EspHealth end, function(v) State.EspHealth = v end)
+F.makeToggle(U.pageEsp, 7, "Chams", function() return State.EspHighlight end, function(v) State.EspHighlight = v end)
+F.makeToggle(U.pageEsp, 8, "ESP bots", function() return State.EspBots end, function(v) State.EspBots = v end)
+F.makeToggle(U.pageEsp, 9, "Ignore team", function() return CONFIG.EspTeamCheck end, function(v) CONFIG.EspTeamCheck = v end)
+F.makeToggle(U.pageEsp, 10, "Enemy counter", function() return State.EspCount end, function(v) State.EspCount = v end)
+F.makeToggle(U.pageEsp, 11, "Counter: include bots", function() return State.CountBots end, function(v) State.CountBots = v end)
 
-U.espDistSlider = F.makeSlider(U.pageEsp, 11, "ESP distance", function() return CONFIG.EspDistance end, function(v)
+U.countSizeSlider = F.makeSlider(U.pageEsp, 12, "Counter: size", function() return CONFIG.CountSize end, function(v)
+	CONFIG.CountSize = v
+	if U.enemyLabel then U.enemyLabel.TextSize = v end
+end, 10, 45, 1, function(v) return tostring(math.floor(v + 0.5)) end)
+
+U.espDistSlider = F.makeSlider(U.pageEsp, 13, "ESP distance", function() return CONFIG.EspDistance end, function(v)
 	CONFIG.EspDistance = v
 end, 50, 500, 10, function(v) return tostring(math.floor(v + 0.5)) end)
 
-U.colorBtn = F.makeButton(U.pageEsp, "ESP color", 12)
+U.colorBtn = F.makeButton(U.pageEsp, "ESP color", 14)
 F.regText(U.colorBtn)
 U.colorBtn.MouseButton1Click:Connect(function()
 	C.palIndex = C.palIndex % #C.palette + 1
@@ -2703,7 +3961,7 @@ U.colorBtn.MouseButton1Click:Connect(function()
 	F.notify("ESP color changed")
 end)
 
-U.lineModeBtn = F.makeButton(U.pageEsp, "Line: " .. CONFIG.LineMode, 13)
+U.lineModeBtn = F.makeButton(U.pageEsp, "Line: " .. CONFIG.LineMode, 15)
 U.lineModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.lineModeBtn)
 U.lineModeBtn.MouseButton1Click:Connect(function()
@@ -2716,20 +3974,112 @@ U.lineModeBtn.MouseButton1Click:Connect(function()
 	F.notify("Line: " .. CONFIG.LineMode)
 end)
 
-U.lineThickSlider = F.makeSlider(U.pageEsp, 14, "Line thickness", function() return CONFIG.LineThickness end, function(v)
+U.lineThickSlider = F.makeSlider(U.pageEsp, 16, "Line thickness", function() return CONFIG.LineThickness end, function(v)
 	CONFIG.LineThickness = v
 end, 1, 3, 1, function(v) return tostring(math.floor(v + 0.5)) end)
 
-F.makeToggle(U.pageEsp, 15, "Roles (Murder/Sheriff)", function() return State.EspRoles end, function(v) State.EspRoles = v end)
-F.makeToggle(U.pageEsp, 16, "Role alert", function() return State.RoleNotify end, function(v) State.RoleNotify = v end)
+F.makeToggle(U.pageEsp, 17, "Roles (Murder/Sheriff)", function() return State.EspRoles end, function(v) State.EspRoles = v end)
+F.makeToggle(U.pageEsp, 18, "Role alert", function() return State.RoleNotify end, function(v) State.RoleNotify = v end)
+F.makeToggle(U.pageEsp, 19, "ESP: visible color (red/green)", function() return CONFIG.EspVisColor end, function(v) CONFIG.EspVisColor = v end)
 
-F.makeToggle(U.pageEsp, 17, "ESP: visible color (red/green)", function() return CONFIG.EspVisColor end, function(v)
-	CONFIG.EspVisColor = v
+U.teamAttrBtn = F.makeToggle(U.pageEsp, 20, "Team: use attributes", function() return CONFIG.TeamAttr end, function(v)
+	CONFIG.TeamAttr = v
+	S.teamSrcCache = setmetatable({}, { __mode = "k" })
+	pcall(F.recomputeDisc)
 end)
 
-U.teamAttrBtn = F.makeToggle(U.pageEsp, 18, "Team: use attributes", function() return CONFIG.TeamAttr end, function(v)
-	CONFIG.TeamAttr = v
-	S.myTeamKey = nil
+-- TEAM PAGE
+U.teamRows = {}
+local OV_NONE, OV_ALLY, OV_ENEMY = 0, 1, 2
+
+function F.ovState(plr)
+	local v = S.teamOverride[plr]
+	if v == nil then return OV_NONE end
+	if v then return OV_ALLY end
+	return OV_ENEMY
+end
+
+function F.cycleOverride(plr)
+	local s = F.ovState(plr)
+	if s == OV_NONE then
+		S.teamOverride[plr] = true
+	elseif s == OV_ALLY then
+		S.teamOverride[plr] = false
+	else
+		S.teamOverride[plr] = nil
+	end
+	S.teamSrcCache[plr] = nil
+	F.refreshTeamPage()
+end
+
+function F.refreshTeamPage()
+	if not U.pageTeam or type(F.makeButton) ~= "function" then return end
+	if U.teamHdr then
+		local parts = {}
+		local m = F.teamSrcMap(LocalPlayer)
+		for _, src in ipairs(S.TEAM_SRC_ORDER) do
+			if m[src] then parts[#parts + 1] = (S.TEAM_SRC_LABEL[src] or src) .. "=" .. m[src] end
+		end
+		U.teamHdr.Text = "You: " .. (#parts > 0 and table.concat(parts, " ") or "no team") .. "  |  tap to mark"
+	end
+	local list = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer then list[#list + 1] = p end
+	end
+	table.sort(list, function(a, b) return a.Name:lower() < b.Name:lower() end)
+	local keep = {}
+	local order = 0
+	for _, p in ipairs(list) do
+		keep[p] = true
+		order = order + 1
+		local row = U.teamRows[p]
+		if not row then
+			row = F.makeButton(U.pageTeam, p.Name, 0)
+			U.teamRows[p] = row
+			row.MouseButton1Click:Connect(function() pcall(F.cycleOverride, p) end)
+		end
+		row.LayoutOrder = order
+		local st = F.ovState(p)
+		if st == OV_ALLY then
+			row.Text = p.Name .. "   [ALLY]"
+			row.TextColor3 = C.VIS
+		elseif st == OV_ENEMY then
+			row.Text = p.Name .. "   [ENEMY]"
+			row.TextColor3 = C.RED
+		else
+			local ally, src, a, b = F.decideTeam(p)
+			if src == "-" then
+				row.Text = p.Name .. "   [AUTO: ENEMY] {no source}"
+			else
+				local lbl = S.TEAM_SRC_LABEL[src] or src
+				row.Text = p.Name .. (ally and "  [AUTO: ALLY] " or "  [AUTO: ENEMY] ")
+					.. "{" .. lbl .. ": " .. tostring(a) .. (ally and "" or (" vs " .. tostring(b))) .. "}"
+			end
+			row.TextColor3 = C.SUB
+		end
+	end
+	for p, row in pairs(U.teamRows) do
+		if not keep[p] or not p.Parent then
+			row:Destroy()
+			U.teamRows[p] = nil
+		end
+	end
+end
+
+U.teamHdr = F.makeLabelRow(U.pageTeam, -2, "TEAM - tap a player to mark")
+U.teamHdr.TextColor3 = C.ACCENT_L
+
+local teamReset = F.makeButton(U.pageTeam, "Reset team marks", -1)
+teamReset.MouseButton1Click:Connect(function()
+	S.teamOverride = setmetatable({}, { __mode = "k" })
+	F.refreshTeamPage()
+	F.notify("Team marks reset")
+end)
+
+task.spawn(function()
+	while task.wait(0.5) do
+		if U.pageTeam and U.pageTeam.Visible then pcall(F.refreshTeamPage) end
+	end
 end)
 
 function F.teleportTo(player)
@@ -2844,15 +4194,15 @@ function F.setTPOpen(v)
 	State.TpOpen = v
 	if v then
 		U.tpPanel.Visible = true
-		U.tpScale.Scale = 0.92
+		U.tpScale.Scale = 0.9
 		U.tpPanel.Position = UDim2.fromOffset(-L.MENU_W, 14 + TOPBAR)
-		F.spring(U.tpScale, { Scale = 1 }, 0.45)
-		F.spring(U.tpPanel, { Position = UDim2.fromOffset(14, 14 + TOPBAR) }, 0.45)
+		F.spring(U.tpScale, { Scale = 1 }, 0.5)
+		F.spring(U.tpPanel, { Position = UDim2.fromOffset(14, 14 + TOPBAR) }, 0.5)
 		F.refreshTP()
 	else
-		F.tween(U.tpScale, { Scale = 0.92 }, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		F.tween(U.tpPanel, { Position = UDim2.fromOffset(-L.MENU_W, 14 + TOPBAR) }, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		task.delay(0.2, function() if not State.TpOpen then U.tpPanel.Visible = false end end)
+		F.tween(U.tpScale, { Scale = 0.9 }, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		F.tween(U.tpPanel, { Position = UDim2.fromOffset(-L.MENU_W, 14 + TOPBAR) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.22, function() if not State.TpOpen then U.tpPanel.Visible = false end end)
 	end
 end
 
@@ -2879,21 +4229,13 @@ U.magnetTypeBtn.MouseButton1Click:Connect(function()
 	F.notify("Magnet: " .. CONFIG.MagnetTipo)
 end)
 
-U.magnetAlways = F.makeToggle(U.pageMisc, 3, "Magnet always", function()
-	return CONFIG.MagnetMode == "Always"
-end, function(v)
+U.magnetAlways = F.makeToggle(U.pageMisc, 3, "Magnet always", function() return CONFIG.MagnetMode == "Always" end, function(v)
 	CONFIG.MagnetMode = v and "Always" or "OnShoot"
 end)
 U.magnetAlways.Visible = CONFIG.Magnet
-
-U.magnetBotsBtn = F.makeToggle(U.pageMisc, 4, "Magnet: include bots", function() return CONFIG.MagnetBots end, function(v)
-	CONFIG.MagnetBots = v
-end)
+U.magnetBotsBtn = F.makeToggle(U.pageMisc, 4, "Magnet: include bots", function() return CONFIG.MagnetBots end, function(v) CONFIG.MagnetBots = v end)
 U.magnetBotsBtn.Visible = CONFIG.Magnet
-
-U.magnetSoloArma = F.makeToggle(U.pageMisc, 5, "Magnet: only with weapon/bow", function() return CONFIG.MagnetSoloArma end, function(v)
-	CONFIG.MagnetSoloArma = v
-end)
+U.magnetSoloArma = F.makeToggle(U.pageMisc, 5, "Magnet: only with weapon/bow", function() return CONFIG.MagnetSoloArma end, function(v) CONFIG.MagnetSoloArma = v end)
 U.magnetSoloArma.Visible = CONFIG.Magnet
 
 F.makeToggle(U.pageMisc, 6, "Speed", function() return State.Speed end, function(v)
@@ -2916,6 +4258,8 @@ end)
 F.makeToggle(U.pageMisc, 9, "Fly", function() return State.Fly end, function(v)
 	State.Fly = v
 	if v then F.enableFly() else F.stopFly() end
+	U.flyUpBtn.Visible = v
+	U.flyDownBtn.Visible = v
 end)
 
 U.flySlider = F.makeSlider(U.pageMisc, 10, "Fly speed", function() return CONFIG.FlySpeed end, function(v)
@@ -2935,7 +4279,7 @@ end)
 
 U.spinSlider = F.makeSlider(U.pageMisc, 13, "Spin speed", function() return CONFIG.SpinSpeed end, function(v)
 	CONFIG.SpinSpeed = v
-end, 0, 720, 10, function(v) return tostring(math.floor(v + 0.5)) end)
+end, 0, 1440, 5, function(v) return string.format("%d deg/s", math.floor(v + 0.5)) end)
 U.spinSlider.row.Visible = State.Spin
 
 U.tpBtn = F.makeButton(U.pageMisc, "Teleport to player", 14)
@@ -2980,19 +4324,13 @@ F.makeToggle(U.pageMisc, 21, "Immortal", function() return State.Immortal end, f
 	if v then pcall(F.bindImmortal) else pcall(F.unbindImmortal) end
 end)
 
-F.makeToggle(U.pageMisc, 22, "Hooks (silent)", function() return CONFIG.Hooks end, function(v)
+U.hooksToggle = F.makeToggle(U.pageMisc, 22, "Hooks (silent)", function() return CONFIG.Hooks end, function(v)
 	CONFIG.Hooks = v
 	if v then pcall(F.installSilentHooks) else pcall(F.removeSilentHooks) end
 end)
 F.makeToggle(U.pageMisc, 23, "Debug HUD", function() return CONFIG.Debug end, function(v) CONFIG.Debug = v end)
-
-F.makeToggle(U.pageMisc, 24, "Silent: only when shooting", function() return CONFIG.SilentSoloDisparo end, function(v)
-	CONFIG.SilentSoloDisparo = v
-end)
-
-F.makeToggle(U.pageMisc, 25, "Silent: area (box/radius)", function() return CONFIG.SilentArea end, function(v)
-	CONFIG.SilentArea = v
-end)
+F.makeToggle(U.pageMisc, 24, "Silent: only when shooting", function() return CONFIG.SilentSoloDisparo end, function(v) CONFIG.SilentSoloDisparo = v end)
+F.makeToggle(U.pageMisc, 25, "Silent: area (box/radius)", function() return CONFIG.SilentArea end, function(v) CONFIG.SilentArea = v end)
 
 F.makeToggle(U.pageMisc, 26, "Hitbox expander", function() return State.Hitbox end, function(v)
 	State.Hitbox = v
@@ -3018,25 +4356,164 @@ U.hitboxModeBtn.MouseButton1Click:Connect(function()
 	F.notify("Hitbox: " .. CONFIG.HitboxMode)
 end)
 
-U.hitboxBotsBtn = F.makeToggle(U.pageMisc, 29, "Hitbox: include bots", function() return CONFIG.HitboxBots end, function(v)
-	CONFIG.HitboxBots = v
-end)
-
+U.hitboxBotsBtn = F.makeToggle(U.pageMisc, 29, "Hitbox: include bots", function() return CONFIG.HitboxBots end, function(v) CONFIG.HitboxBots = v end)
 U.hitboxSelfBtn = F.makeToggle(U.pageMisc, 30, "Hitbox: include me", function() return CONFIG.HitboxSelf end, function(v)
 	CONFIG.HitboxSelf = v
 	pcall(F.hitboxRestore)
 end)
-
 U.hitboxSoloBtn = F.makeToggle(U.pageMisc, 31, "Hitbox: enemies only", function() return CONFIG.HitboxSoloEnemigos end, function(v)
 	CONFIG.HitboxSoloEnemigos = v
 	pcall(F.hitboxRestore)
 end)
-
 U.hitboxSlider.row.Visible = State.Hitbox
 U.hitboxModeBtn.Visible = State.Hitbox
 U.hitboxBotsBtn.Visible = State.Hitbox
 U.hitboxSelfBtn.Visible = State.Hitbox
 U.hitboxSoloBtn.Visible = State.Hitbox
+
+U.optLevelBtn = F.makeButton(U.pageMisc, "Optimizer level: " .. CONFIG.OptLevel, 32)
+U.optLevelBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.optLevelBtn)
+U.optLevelBtn.MouseButton1Click:Connect(function()
+	local idx = 1
+	for i, m in ipairs(S.OPT_LEVELS) do if m == CONFIG.OptLevel then idx = i end end
+	idx = idx % #S.OPT_LEVELS + 1
+	CONFIG.OptLevel = S.OPT_LEVELS[idx]
+	U.optLevelBtn.Text = "Optimizer level: " .. CONFIG.OptLevel
+	if S.opt.on then
+		pcall(F.optimizerOff)
+		pcall(F.optimizerOn)
+		F.notify("Optimizer: " .. CONFIG.OptLevel)
+	else
+		F.notify("Level: " .. CONFIG.OptLevel .. " (applies when enabled)")
+	end
+end)
+
+U.optSmallBtn = F.makeToggle(U.pageMisc, 33, "Optimizer: hide small parts (Max)", function() return CONFIG.OptHideSmall end, function(v)
+	CONFIG.OptHideSmall = v
+	if S.opt.on then
+		pcall(F.optimizerOff)
+		pcall(F.optimizerOn)
+	end
+end)
+
+U.optFogSlider = F.makeSlider(U.pageMisc, 34, "Opt. render distance", function() return CONFIG.OptFogEnd end, function(v)
+	CONFIG.OptFogEnd = v
+	if S.opt.on then
+		pcall(function() Lighting.FogEnd = v end)
+		local cam = F.getCam()
+		if cam and typeof(sethiddenproperty) == "function" and F.optLevel() == "Max" then
+			pcall(sethiddenproperty, cam, "FarPlaneZ", math.max(350, v * 1.6))
+		end
+	end
+end, 100, 2000, 50, function(v) return tostring(math.floor(v + 0.5)) end)
+U.optFogSlider.row.Visible = true
+
+F.makeToggle(U.pageMisc, 35, "Optimizer (low graphics)", function() return State.Optimizer end, function(v)
+	State.Optimizer = v
+	if v then pcall(F.optimizerOn) else pcall(F.optimizerOff) end
+end)
+
+F.makeToggle(U.pageMisc, 36, "Night sky", function() return State.NightSky end, function(v)
+	State.NightSky = v
+	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = v end
+	if v then pcall(F.nightOn) else pcall(F.nightOff) end
+end)
+
+U.nightDarkenBtn = F.makeToggle(U.pageMisc, 37, "Night sky: darken map", function() return CONFIG.NightDarken end, function(v)
+	CONFIG.NightDarken = v
+	pcall(F.nightLightApply)
+end)
+U.nightDarkenBtn.Visible = State.NightSky
+
+F.makeToggle(U.pageMisc, 38, "Unlock FPS (120)", function() return State.FpsUnlock end, function(v)
+	State.FpsUnlock = v
+	if v then pcall(F.fpsUnlockOn) else pcall(F.fpsUnlockOff) end
+end)
+
+F.makeToggle(U.pageMisc, 39, "Crosshair (morado)", function() return State.Crosshair end, function(v)
+	State.Crosshair = v
+	S.crossPos = nil
+	if U.crossShiftBtn then U.crossShiftBtn.Visible = v end
+	if U.crossShiftHint then U.crossShiftHint.Visible = v end
+	if U.crossFollowBtn then U.crossFollowBtn.Visible = v end
+	if U.crossLockBtn then U.crossLockBtn.Visible = v end
+	if U.crossGlowBtn then U.crossGlowBtn.Visible = v end
+	if U.crossSpinBtn then U.crossSpinBtn.Visible = v end
+	if U.crossSpinSlider then U.crossSpinSlider.row.Visible = v end
+	if U.crossSizeSlider then U.crossSizeSlider.row.Visible = v end
+	if U.crossColorBtn then U.crossColorBtn.Visible = v end
+end)
+
+U.crossShiftBtn = F.makeToggle(U.pageMisc, 39.5, "Crosshair: enlazar shift lock del juego", function() return State.CrosshairShiftLock end, function(v)
+	State.CrosshairShiftLock = v
+	if v then pcall(F.installSilentHooks) end
+end)
+U.crossShiftBtn.Visible = State.Crosshair
+
+U.crossShiftHint = F.makeLabelRow(U.pageMisc, 39.6, "Activa el shift lock del juego/Roblox para enlazar")
+U.crossShiftHint.TextSize = 11
+U.crossShiftHint.TextColor3 = C.SUB
+U.crossShiftHint.Visible = State.Crosshair
+
+U.crossFollowBtn = F.makeToggle(U.pageMisc, 40, "Crosshair: ir al target del FOV", function() return State.CrosshairFollow end, function(v)
+	State.CrosshairFollow = v
+	S.crossPos = nil
+end)
+U.crossFollowBtn.Visible = State.Crosshair
+
+U.crossLockBtn = F.makeToggle(U.pageMisc, 41, "Crosshair: brillo al lockear", function() return CONFIG.CrosshairLockColor end, function(v)
+	CONFIG.CrosshairLockColor = v
+end)
+U.crossLockBtn.Visible = State.Crosshair
+
+U.crossGlowBtn = F.makeToggle(U.pageMisc, 42, "Crosshair: glow (brillo)", function() return CONFIG.CrosshairGlow end, function(v)
+	CONFIG.CrosshairGlow = v
+	F.buildCrosshair()
+end)
+U.crossGlowBtn.Visible = State.Crosshair
+
+U.crossSpinBtn = F.makeToggle(U.pageMisc, 43, "Crosshair: girar", function() return CONFIG.CrosshairSpin end, function(v)
+	CONFIG.CrosshairSpin = v
+end)
+U.crossSpinBtn.Visible = State.Crosshair
+
+U.crossSpinSlider = F.makeSlider(U.pageMisc, 44, "Crosshair: velocidad giro", function() return CONFIG.CrosshairSpinSpeed end, function(v)
+	CONFIG.CrosshairSpinSpeed = v
+end, 0, 720, 5, function(v) return string.format("%d deg/s", math.floor(v + 0.5)) end)
+U.crossSpinSlider.row.Visible = State.Crosshair
+
+U.crossSizeSlider = F.makeSlider(U.pageMisc, 45, "Crosshair: tamano", function() return CONFIG.CrosshairSize end, function(v)
+	CONFIG.CrosshairSize = v
+	F.buildCrosshair()
+end, 12, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
+U.crossSizeSlider.row.Visible = State.Crosshair
+
+U.crossColorBtn = F.makeButton(U.pageMisc, "Crosshair color", 46)
+U.crossColorBtn.MouseButton1Click:Connect(function()
+	C.palIndex = C.palIndex % #C.palette + 1
+	CONFIG.CrosshairColor = C.palette[C.palIndex]
+	F.buildCrosshair()
+	F.notify("Crosshair color cambiado")
+end)
+U.crossColorBtn.Visible = State.Crosshair
+
+F.makeToggle(U.pageMisc, 47, "Ignore walls (tiros atraviesan)", function() return CONFIG.IgnoreWallsShots end, function(v)
+	CONFIG.IgnoreWallsShots = v
+	pcall(F.installSilentHooks)
+	if U.pierceShootBtn then U.pierceShootBtn.Visible = v end
+	if U.pierceMaxSlider then U.pierceMaxSlider.row.Visible = v end
+end)
+
+U.pierceShootBtn = F.makeToggle(U.pageMisc, 48, "Ignore walls: solo al disparar", function() return CONFIG.IgnoreWallsOnlyShoot end, function(v)
+	CONFIG.IgnoreWallsOnlyShoot = v
+end)
+U.pierceShootBtn.Visible = CONFIG.IgnoreWallsShots
+
+U.pierceMaxSlider = F.makeSlider(U.pageMisc, 49, "Ignore walls: capas max", function() return CONFIG.IgnoreWallsMax end, function(v)
+	CONFIG.IgnoreWallsMax = v
+end, 2, 30, 1, function(v) return tostring(math.floor(v + 0.5)) end)
+U.pierceMaxSlider.row.Visible = CONFIG.IgnoreWallsShots
 
 -- CONFIG
 function F.setAccent(i)
@@ -3074,10 +4551,32 @@ function F.refreshUI()
 	if U.hitboxBotsBtn then U.hitboxBotsBtn.Visible = State.Hitbox end
 	if U.hitboxSelfBtn then U.hitboxSelfBtn.Visible = State.Hitbox end
 	if U.hitboxSoloBtn then U.hitboxSoloBtn.Visible = State.Hitbox end
+	if U.optLevelBtn then U.optLevelBtn.Text = "Optimizer level: " .. CONFIG.OptLevel end
+	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = State.NightSky end
+	if U.aimSpeedSlider and U.aimSpeedSlider.label then
+		if F.isMaxSpeed() then
+			U.aimSpeedSlider.label.Text = "Aim speed: MAX (lock)"
+		else
+			U.aimSpeedSlider.label.Text = "Aim speed: " .. tostring(math.floor(CONFIG.AimSpeed + 0.5))
+		end
+	end
+	if U.crosshair then U.crosshair.Visible = State.Crosshair end
+	if U.crossShiftBtn then U.crossShiftBtn.Visible = State.Crosshair end
+	if U.crossShiftHint then U.crossShiftHint.Visible = State.Crosshair end
+	if U.crossFollowBtn then U.crossFollowBtn.Visible = State.Crosshair end
+	if U.crossLockBtn then U.crossLockBtn.Visible = State.Crosshair end
+	if U.crossGlowBtn then U.crossGlowBtn.Visible = State.Crosshair end
+	if U.crossSpinBtn then U.crossSpinBtn.Visible = State.Crosshair end
+	if U.crossSpinSlider then U.crossSpinSlider.row.Visible = State.Crosshair end
+	if U.crossSizeSlider then U.crossSizeSlider.row.Visible = State.Crosshair end
+	if U.crossColorBtn then U.crossColorBtn.Visible = State.Crosshair end
+	if U.pierceShootBtn then U.pierceShootBtn.Visible = CONFIG.IgnoreWallsShots end
+	if U.pierceMaxSlider then U.pierceMaxSlider.row.Visible = CONFIG.IgnoreWallsShots end
+	pcall(F.buildCrosshair)
 end
 
 function F.collectConfig()
-	local data = { CONFIG = {}, State = {}, accent = C.accentIndex, espColor = CONFIG.EspColor }
+	local data = { CONFIG = {}, State = {}, accent = C.accentIndex }
 	for k, v in pairs(CONFIG) do
 		local t = type(v)
 		if t == "number" or t == "string" or t == "boolean" then data.CONFIG[k] = v end
@@ -3085,6 +4584,11 @@ function F.collectConfig()
 	for k, v in pairs(State) do
 		if type(v) == "boolean" then data.State[k] = v end
 	end
+	local c = CONFIG.EspColor
+	if typeof(c) == "Color3" then data.espColor = { c.R, c.G, c.B } end
+	local cc = CONFIG.CrosshairColor
+	if typeof(cc) == "Color3" then data.crossColor = { cc.R, cc.G, cc.B } end
+	if typeof(CONFIG.StreamKey) == "EnumItem" then data.streamKey = CONFIG.StreamKey.Name end
 	return data
 end
 
@@ -3101,15 +4605,35 @@ function F.applyConfig(data)
 	end
 	CONFIG.MaxDistance = math.clamp(CONFIG.MaxDistance, 50, 500)
 	CONFIG.EspDistance = math.clamp(CONFIG.EspDistance, 50, 500)
-	CONFIG.AimSpeed = math.clamp(CONFIG.AimSpeed, 1, 300)
+	CONFIG.AimSpeed = math.clamp(CONFIG.AimSpeed, 1, CONFIG.AimSpeedMax)
+	CONFIG.OptFogEnd = math.clamp(CONFIG.OptFogEnd, 100, 2000)
+	CONFIG.CountSize = math.clamp(CONFIG.CountSize or 24, 10, 45)
+	CONFIG.CrosshairSize = math.clamp(CONFIG.CrosshairSize or 26, 12, 60)
+	CONFIG.CrosshairSpinSpeed = math.clamp(CONFIG.CrosshairSpinSpeed or 90, 0, 720)
+	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
+
+	local legacyLvl = { Suave = "Soft", Medio = "Medium", Maximo = "Max" }
+	if legacyLvl[CONFIG.OptLevel] then CONFIG.OptLevel = legacyLvl[CONFIG.OptLevel] end
+	local okLvl = false
+	for _, v in ipairs(S.OPT_LEVELS) do if v == CONFIG.OptLevel then okLvl = true end end
+	if not okLvl then CONFIG.OptLevel = "Medium" end
 
 	if type(data.accent) == "number" then
 		C.accentIndex = math.clamp(data.accent, 1, #C.accents)
 		F.setAccent(C.accentIndex)
 	end
-	if typeof(data.espColor) == "Color3" then CONFIG.EspColor = data.espColor end
+	if type(data.espColor) == "table" and #data.espColor >= 3 then
+		CONFIG.EspColor = Color3.new(data.espColor[1], data.espColor[2], data.espColor[3])
+	end
+	if type(data.crossColor) == "table" and #data.crossColor >= 3 then
+		CONFIG.CrosshairColor = Color3.new(data.crossColor[1], data.crossColor[2], data.crossColor[3])
+	end
+	if type(data.streamKey) == "string" then
+		local o, k = pcall(function() return Enum.KeyCode[data.streamKey] end)
+		if o and k then CONFIG.StreamKey = k end
+	end
 
 	if State.Speed then F.applySpeed(true)
 	else local hum = F.getHum(); if hum then hum.WalkSpeed = originalSpeed end end
@@ -3119,9 +4643,15 @@ function F.applyConfig(data)
 	if not State.NoClip then F.noclipRestore() end
 	if not State.Hitbox then F.hitboxRestore() end
 	if State.FastFire or State.NoReload then F.scanWeapon() end
-
+	if State.FpsUnlock then pcall(F.fpsUnlockOn) else pcall(F.fpsUnlockOff, true) end
+	pcall(F.optimizerOff)
+	if State.Optimizer then pcall(F.optimizerOn) end
+	pcall(F.nightOff)
+	if State.NightSky then pcall(F.nightOn) end
+	if State.CrosshairShiftLock or CONFIG.Hooks or CONFIG.IgnoreWallsShots then pcall(F.installSilentHooks) end
+	pcall(F.buildCrosshair)
+	S.crossPos = nil
 	F.setStreamMode(CONFIG.StreamMode == true)
-
 	F.refreshUI()
 end
 
@@ -3173,34 +4703,39 @@ F.regTextL(U.fpsLabel)
 
 F.makeToggle(U.pageConfig, 3, "FPS on screen", function() return State.ShowFps end, function(v)
 	State.ShowFps = v
-	if U.fpsHud then U.fpsHud.Visible = v end
+	if U.fpsHud then U.fpsHud.Visible = v and not CONFIG.StreamMode end
 end)
 
 F.makeToggle(U.pageConfig, 4, "Notifications", function() return State.Notifs end, function(v) State.Notifs = v end)
-
-F.makeToggle(U.pageConfig, 5, "Stream mode", function() return CONFIG.StreamMode end, function(v)
-	F.setStreamMode(v)
-end)
-
+F.makeToggle(U.pageConfig, 5, "Stream mode (hide everything)", function() return CONFIG.StreamMode end, function(v) F.setStreamMode(v) end)
 F.makeToggle(U.pageConfig, 6, "Stream button", function() return CONFIG.StreamShowBtn end, function(v)
 	CONFIG.StreamShowBtn = v
 	U.streamPeek.Visible = CONFIG.StreamMode and (IS_MOBILE or CONFIG.StreamShowBtn)
 end)
+F.makeToggle(U.pageConfig, 6.5, "Stream: keep menu visible", function() return CONFIG.StreamOnlyCheats end, function(v)
+	CONFIG.StreamOnlyCheats = v
+	pcall(F.applyStreamVis)
+end)
 
 U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 7)
 U.saveBtn.MouseButton1Click:Connect(function() F.saveConfig() end)
-
 U.loadBtn = F.makeButton(U.pageConfig, "Load settings", 8)
 U.loadBtn.MouseButton1Click:Connect(function() F.loadConfig(false) end)
 
 U.recenterBtn = F.makeButton(U.pageConfig, "Center menu", 9)
 U.recenterBtn.MouseButton1Click:Connect(function()
-	U.main.Position = UDim2.fromOffset(14, 14 + TOPBAR)
+	S.menuBase = Vector2.new(14, 14 + TOPBAR)
+	F.applyMenuTransform()
 	F.notify("Menu centered")
 end)
 
 F.makeLabelRow(U.pageConfig, 10, "Stealth mode: " .. (CONFIG.Stealth and "ON" or "OFF"))
 F.makeLabelRow(U.pageConfig, 11, "GUI: " .. guiName)
+
+U.closeMenuBtn = F.makeButton(U.pageConfig, "Close script", 12)
+U.closeMenuBtn.TextColor3 = C.ACCENT_L
+F.regTextL(U.closeMenuBtn)
+U.closeMenuBtn.MouseButton1Click:Connect(function() F.closeScript() end)
 
 U.openBtn = Instance.new("TextButton")
 U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 48 or 40, IS_MOBILE and 48 or 40)
@@ -3221,6 +4756,9 @@ local obStroke = F.rim(U.openBtn, C.ACCENT, 0.5)
 F.pressFx(U.openBtn)
 F.regText(U.openBtn)
 F.regStroke(obStroke)
+U.openScale = Instance.new("UIScale")
+U.openScale.Scale = 1
+U.openScale.Parent = U.openBtn
 
 U.openBtn.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1
@@ -3258,20 +4796,20 @@ function F.makeFlyBtn(text, size, pos)
 	b.Position = pos
 	b.AnchorPoint = Vector2.new(1, 1)
 	b.BackgroundColor3 = C.BG
-	b.BackgroundTransparency = 1
+	b.BackgroundTransparency = 0.15
 	b.BorderSizePixel = 0
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = size * 0.45
 	b.TextColor3 = C.ACCENT
 	b.Text = text
-	b.TextTransparency = 1
+	b.TextTransparency = 0
 	b.Visible = false
 	b.AutoButtonColor = false
 	b.ZIndex = 20
 	b.Parent = root
 	F.rounded(b, 9999)
 	local s = Instance.new("UIStroke")
-	s.Color = C.ACCENT; s.Thickness = 1.5; s.Transparency = 1
+	s.Color = C.ACCENT; s.Thickness = 1.5; s.Transparency = 0.5
 	s.Parent = b
 	F.regText(b)
 	F.regStroke(s)
@@ -3323,11 +4861,11 @@ F.regTextL(U.statusLabel)
 
 U.enemyLabel = Instance.new("TextLabel")
 U.enemyLabel.AnchorPoint = Vector2.new(0.5, 0)
-U.enemyLabel.Position = UDim2.new(0.5, 0, 0, 8 + TOPBAR)
+U.enemyLabel.Position = UDim2.new(0.5, 0, 0, 26 + TOPBAR)
 U.enemyLabel.Size = UDim2.fromOffset(300, 24)
 U.enemyLabel.BackgroundTransparency = 1
 U.enemyLabel.Font = Enum.Font.GothamBold
-U.enemyLabel.TextSize = 17
+U.enemyLabel.TextSize = CONFIG.CountSize
 U.enemyLabel.TextColor3 = C.RED
 U.enemyLabel.TextStrokeTransparency = 0.55
 U.enemyLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
@@ -3339,7 +4877,7 @@ U.enemyLabel.Parent = root
 U.fpsHud = Instance.new("TextLabel")
 U.fpsHud.AnchorPoint = Vector2.new(0, 1)
 U.fpsHud.Position = UDim2.new(0, 14, 1, -14)
-U.fpsHud.Size = UDim2.fromOffset(120, 20)
+U.fpsHud.Size = UDim2.fromOffset(180, 20)
 U.fpsHud.BackgroundTransparency = 1
 U.fpsHud.Font = Enum.Font.GothamBold
 U.fpsHud.TextSize = 14
@@ -3366,17 +4904,14 @@ U.errLabel.Visible = false
 U.errLabel.ZIndex = 20
 U.errLabel.Parent = root
 
--- LAYOUT
 function F.applyLayout()
 	local vp = F.getViewport()
 	if vp == T.lastVp then return end
 	T.lastVp = vp
-
 	local baseW = IS_MOBILE and math.min(vp.X * 0.64, 300) or math.min(vp.X * 0.20, 250)
 	local scale = math.clamp(baseW / L.MENU_W, 0.60, 1.10)
 	U.uiScale.Scale = scale
 	U.tpScale.Scale = scale
-
 	local avail = (vp.Y * (IS_MOBILE and 0.52 or 0.82)) / scale
 	local rows = math.floor((avail - (L.HEADER_H + 12 + L.TAB_H + L.PAD)) / (L.BTN_H + L.BTN_GAP))
 	rows = math.clamp(rows, 3, 9)
@@ -3384,9 +4919,9 @@ function F.applyLayout()
 		L.ROWS = rows
 		L.contentH = L.ROWS * L.BTN_H + (L.ROWS - 1) * L.BTN_GAP
 		L.menuH = L.HEADER_H + 12 + L.TAB_H + L.contentH + L.PAD
-		U.content.Size = UDim2.new(1, -L.PAD * 2, 0, L.contentH)
-		U.main.Size = UDim2.fromOffset(L.MENU_W, L.menuH)
+		U.content.Size = UDim2.new(1, -L.PAD * 2, 1, -(L.HEADER_H + 12 + L.TAB_H + L.PAD))
 	end
+	pcall(F.applyMenuTransform)
 end
 
 F.bind(Workspace:GetPropertyChangedSignal("CurrentCamera"), function()
@@ -3399,7 +4934,6 @@ do
 	if c then F.bind(c:GetPropertyChangedSignal("ViewportSize"), F.applyLayout) end
 end
 
--- INPUT
 F.bind(UserInputService.InputEnded, function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
 	or input.UserInputType == Enum.UserInputType.Touch then
@@ -3411,32 +4945,59 @@ end)
 function F.setMenuOpen(open)
 	if State.MenuOpen == open then return end
 	State.MenuOpen = open
+	local a = S.anim
 	if open then
 		U.main.Visible = true
-		U.animScale.Scale = 0.9
-		U.main.BackgroundTransparency = 1
-		F.spring(U.animScale, { Scale = 1 }, 0.5)
-		F.tween(U.main, { BackgroundTransparency = 0.12 }, 0.18)
+		U.openBtn.Visible = true
 		F.tween(U.openBtn, { BackgroundTransparency = 1, TextTransparency = 1 }, 0.12)
+		F.tween(U.openScale, { Scale = 0.6 }, 0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		task.delay(0.14, function()
 			if not State.MenuOpen then return end
 			U.openBtn.Visible = false
 			U.openBtn.BackgroundTransparency = 0.12
 			U.openBtn.TextTransparency = 0
+			U.openScale.Scale = 1
 		end)
+		a.active = true
+		a.dir = 1
+		a.t = 0
+		a.dur = 0.46
+		a.from = math.clamp(a.s, 0.5, 1)
+		a.prev = a.from
+		U.main.BackgroundTransparency = 1
+		pcall(F.menuRipple, 2)
+		pcall(F.staggerIn)
 	else
-		F.tween(U.animScale, { Scale = 0.9 }, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		F.tween(U.main, { BackgroundTransparency = 1 }, 0.16)
-		U.openBtn.Visible = true
-		U.openBtn.BackgroundTransparency = 1
-		U.openBtn.TextTransparency = 1
-		F.spring(U.openBtn, { BackgroundTransparency = 0.12, TextTransparency = 0 }, 0.45)
-		task.delay(0.16, function()
+		a.active = true
+		a.dir = -1
+		a.t = 0
+		a.dur = 0.34
+		a.from = math.clamp(a.s, 0.5, 1)
+		a.prev = a.from
+		task.delay(0.34, function()
 			if State.MenuOpen then return end
 			U.main.Visible = false
-			U.main.BackgroundTransparency = 0.12
+			U.openBtn.Visible = true
+			U.openBtn.BackgroundTransparency = 1
+			U.openBtn.TextTransparency = 1
+			U.openScale.Scale = 0.5
+			F.spring(U.openBtn, { BackgroundTransparency = 0.12, TextTransparency = 0 }, 0.55)
+			F.spring(U.openScale, { Scale = 1 }, 0.55)
 		end)
 	end
+end
+
+function F.closeScript()
+	if S.closing then return end
+	S.closing = true
+	pcall(function() U.main.Visible = true end)
+	pcall(function() U.tpPanel.Visible = false end)
+	S.anim.active = false
+	F.tween(U.main, { BackgroundTransparency = 1 }, 0.18)
+	F.tween(U.main, { Size = UDim2.fromOffset(L.MENU_W * 0.7, L.menuH * 0.7) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.delay(0.22, function()
+		if ENV.FlexzinUnload then pcall(ENV.FlexzinUnload) end
+	end)
 end
 
 U.openBtn.MouseButton1Click:Connect(function()
@@ -3450,7 +5011,7 @@ U.header.InputBegan:Connect(function(input)
 	or input.UserInputType == Enum.UserInputType.Touch then
 		S.dragging = true
 		S.dragStart = input.Position
-		S.startPos = U.main.Position
+		S.startBase = S.menuBase
 	end
 end)
 
@@ -3460,10 +5021,12 @@ F.bind(UserInputService.InputChanged, function(input)
 	or input.UserInputType == Enum.UserInputType.Touch then
 		local delta = input.Position - S.dragStart
 		local sc = U.uiScale.Scale
-		U.main.Position = UDim2.fromOffset(
-			math.clamp(S.startPos.X.Offset + delta.X, 0, math.max(0, SCREEN_SIZE.X - L.MENU_W * sc)),
-			math.clamp(S.startPos.Y.Offset + delta.Y, 0, math.max(0, SCREEN_SIZE.Y - L.menuH * sc))
+		local w, h = L.MENU_W * sc, L.menuH * sc
+		S.menuBase = Vector2.new(
+			math.clamp(S.startBase.X + delta.X, 0, math.max(0, SCREEN_SIZE.X - w)),
+			math.clamp(S.startBase.Y + delta.Y, 0, math.max(0, SCREEN_SIZE.Y - h))
 		)
+		F.applyMenuTransform()
 	end
 end)
 
@@ -3474,11 +5037,26 @@ F.bind(UserInputService.InputEnded, function(input)
 	end
 end)
 
+function F.applyStreamVis()
+	local on = CONFIG.StreamMode
+	local keepMenu = on and CONFIG.StreamOnlyCheats
+	root.Visible = (not on) or keepMenu
+	espFolder.Visible = not on
+	U.streamPeek.Visible = on and (IS_MOBILE or CONFIG.StreamShowBtn)
+	if on then
+		U.fovCircle.Visible = false
+		U.lockDot.Visible = false
+		U.statusLabel.Visible = false
+		U.fpsHud.Visible = false
+		U.enemyLabel.Visible = false
+		U.crosshair.Visible = false
+	end
+end
+
 function F.setStreamMode(on)
 	CONFIG.StreamMode = on and true or false
-	root.Visible = not CONFIG.StreamMode
-	U.streamPeek.Visible = CONFIG.StreamMode and (IS_MOBILE or CONFIG.StreamShowBtn)
-	print("[Flexzin] " .. (CONFIG.StreamMode and "Stream mode ON - hidden" or "Stream mode OFF - visible"))
+	F.applyStreamVis()
+	print("[Flexzin] " .. (CONFIG.StreamMode and "Stream ON" or "Stream OFF"))
 	pcall(F.refreshUI)
 end
 
@@ -3495,37 +5073,30 @@ F.setTab("AIMBOT")
 State.MenuOpen = false
 F.setMenuOpen(true)
 
--- HARDENING
-task.spawn(function()
-	while task.wait(1.5) do
-		pcall(function()
-			if screenGui.Parent ~= guiParent then screenGui.Parent = guiParent end
-			if not screenGui.Enabled then screenGui.Enabled = true end
-			if root.Parent ~= screenGui then root.Parent = screenGui end
-		end)
-	end
-end)
-
 task.defer(function()
 	task.wait(0.35)
 	pcall(F.calibrateGui)
 	pcall(F.applyLayout)
 	pcall(F.refreshFov)
 	pcall(F.refreshModeUI)
+	pcall(F.applyStreamVis)
 	pcall(F.bindAnimator)
 	pcall(F.scanToolsFire)
+	pcall(F.recomputeDisc)
+	pcall(F.buildCrosshair)
 end)
 
 task.delay(1.5, function()
 	pcall(function()
-		local asz = U.main.AbsoluteSize
-		if asz.X < 40 or asz.Y < 40 then
+		if U.main.AbsoluteSize.X < 40 or U.main.AbsoluteSize.Y < 40 then
 			U.uiScale.Scale = 1
-			U.main.Size = UDim2.fromOffset(L.MENU_W, 380)
+			S.anim.s = 1
+			F.applyMenuTransform()
 		end
 		local ap = U.main.AbsolutePosition
 		if ap.X < -10 or ap.Y < -10 or ap.X > SCREEN_SIZE.X - 40 or ap.Y > SCREEN_SIZE.Y - 40 then
-			U.main.Position = UDim2.fromOffset(14, 14)
+			S.menuBase = Vector2.new(14, 14)
+			F.applyMenuTransform()
 		end
 		U.main.Visible = true
 	end)
@@ -3592,7 +5163,6 @@ function F.installMouseHook()
 	if not ok or not mt then return end
 	local oldIndex = rawget(mt, "__index")
 	if type(oldIndex) ~= "function" then return end
-
 	S.mouseOldIndex = oldIndex
 	local ro = pcall(setreadonly, mt, false)
 	mt.__index = function(self, k)
@@ -3631,7 +5201,34 @@ function F.installSilentHooks()
 				if S.mouseProxy and CONFIG.Hooks and F.silentAllows() then return S.mouseProxy end
 				return S.oldNamecall(self, ...)
 			end
-			if S.aimActive and S.aimPos and CONFIG.Hooks then
+
+			local silentOn = S.aimActive and S.aimPos and CONFIG.Hooks and F.silentAllows()
+
+			if F.pierceActive() then
+				if m == "Raycast" then
+					local origin, direction, params = ...
+					local dir = silentOn and F.redirectDir(origin, direction) or direction
+					return F.pierceRaycast(origin, dir, params)
+				elseif m == "Spherecast" then
+					local origin, radius, direction, params = ...
+					local dir = silentOn and F.redirectDir(origin, direction) or direction
+					return F.pierceSphere(origin, radius, dir, params)
+				elseif m == "Blockcast" then
+					local cf, size, direction, params = ...
+					local dir = silentOn and F.redirectDir(cf.Position, direction) or direction
+					return F.pierceBlock(cf, size, dir, params)
+				elseif m == "FindPartOnRayWithIgnoreList" then
+					local ray, list, a, b = ...
+					local dir = silentOn and F.redirectDir(ray.Origin, ray.Direction) or ray.Direction
+					return F.pierceRay(Ray.new(ray.Origin, dir), list, a, b)
+				elseif m == "FindPartOnRay" then
+					local ray, a, b, c = ...
+					local dir = silentOn and F.redirectDir(ray.Origin, ray.Direction) or ray.Direction
+					return F.pierceRay(Ray.new(ray.Origin, dir), nil, a, b)
+				end
+			end
+
+			if (S.aimActive and S.aimPos and CONFIG.Hooks) or State.CrosshairShiftLock then
 				if m == "Raycast" then
 					if not F.silentAllows() then return S.oldNamecall(self, ...) end
 					local origin, direction, params = ...
@@ -3691,9 +5288,7 @@ function F.installSilentHooks()
 			local o, w = pcall(newcclosure, body)
 			if o and w then wrapped = w end
 		end
-
 		if typeof(getnamecallmethod) ~= "function" then error("no getnamecallmethod", 0) end
-
 		if typeof(hookmetamethod) == "function" then
 			local o, oldf = pcall(hookmetamethod, game, "__namecall", wrapped)
 			if o and oldf then
@@ -3702,7 +5297,6 @@ function F.installSilentHooks()
 				return
 			end
 		end
-
 		if typeof(getrawmetatable) == "function" then
 			local okmt, mt = pcall(getrawmetatable, game)
 			if okmt and mt and rawget(mt, "__namecall") then
@@ -3714,7 +5308,6 @@ function F.installSilentHooks()
 				S.oldNamecall = nil
 			end
 		end
-
 		error("no hook", 0)
 	end)
 
@@ -3723,6 +5316,10 @@ function F.installSilentHooks()
 			local origRaycast = Workspace.Raycast
 			if type(origRaycast) == "function" then
 				S.directHooksOK = F.installHook(Workspace, "Raycast", function(self, origin, direction, params)
+					if (S.pierceDepth or 0) > 0 then return origRaycast(self, origin, direction, params) end
+					if F.pierceActive() then
+						return F.pierceRaycast(origin, F.redirectDir(origin, direction), params)
+					end
 					if not F.silentAllows() then return origRaycast(self, origin, direction, params) end
 					return origRaycast(self, origin, F.redirectDir(origin, direction), params)
 				end)
@@ -3730,6 +5327,10 @@ function F.installSilentHooks()
 			local o1 = Workspace.FindPartOnRayWithIgnoreList
 			if type(o1) == "function" then
 				F.installHook(Workspace, "FindPartOnRayWithIgnoreList", function(self, ray, list, a, b)
+					if (S.pierceDepth or 0) > 0 then return o1(self, ray, list, a, b) end
+					if F.pierceActive() then
+						return F.pierceRay(Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
+					end
 					if not F.silentAllows() then return o1(self, ray, list, a, b) end
 					return o1(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
 				end)
@@ -3831,7 +5432,6 @@ function F.removeSilentHooks()
 		HOOKS[i] = nil
 	end
 	S.directHooksOK = false
-
 	if S.mouseMetaHooked and S.mouseOldIndex and realMouse then
 		pcall(function()
 			local ok, mt = pcall(getrawmetatable, realMouse)
@@ -3845,7 +5445,7 @@ function F.removeSilentHooks()
 	end
 end
 
-if CONFIG.Hooks then pcall(F.installSilentHooks) end
+if CONFIG.Hooks or CONFIG.IgnoreWallsShots then pcall(F.installSilentHooks) end
 
 -- LOOP
 function F.noteErr(e)
@@ -3862,7 +5462,6 @@ function F.flyStep()
 	local move = S.flyHum.MoveDirection
 	local vert = (S.flyUp and 1 or 0) + (S.flyDown and -1 or 0)
 	local vel = Vector3.new(0, vert * CONFIG.FlySpeed, 0)
-
 	if move.Magnitude > 0.01 then
 		local cam = F.getCam()
 		if cam then
@@ -3897,6 +5496,9 @@ function F.stepRaw(dt)
 	local vp = c.ViewportSize
 	if vp.X < 1 or vp.Y < 1 then return end
 
+	pcall(F.animStep, dt)
+	pcall(F.shiftLockStep, dt)
+
 	T.fpsFrames += 1
 	T.fpsAccum += dt
 	if T.fpsAccum >= 0.25 then
@@ -3905,22 +5507,43 @@ function F.stepRaw(dt)
 		T.fpsAccum = 0
 		local fpsTxt = tostring(math.floor(T.fps + 0.5))
 		if U.fpsLabel and U.fpsLabel.Parent then U.fpsLabel.Text = "FPS: " .. fpsTxt end
-		if U.fpsHud then U.fpsHud.Text = "FPS " .. fpsTxt end
+		if U.fpsHud then
+			U.fpsHud.Text = "FPS " .. fpsTxt .. (State.FpsUnlock and (" / cap " .. tostring(S.FPS_TARGET)) or "")
+		end
+	end
+
+	if State.FpsUnlock then
+		T.fpsRe += dt
+		if T.fpsRe > 1 then T.fpsRe = 0; pcall(F.fpsSet, S.FPS_TARGET) end
 	end
 
 	T.calTimer += dt
-	if T.calTimer > 0.2 then T.calTimer = 0; pcall(F.calibrateGui) end
-
+	if T.calTimer > 0.35 then T.calTimer = 0; pcall(F.calibrateGui) end
 	T.botTimer += dt
-	if T.botTimer > 0.4 then T.botTimer = 0; pcall(F.scanBots) end
-
+	if T.botTimer > 0.6 then T.botTimer = 0; pcall(F.scanBots) end
 	T.roleTimer += dt
-	if T.roleTimer > 0.5 then T.roleTimer = 0; pcall(F.roleStep) end
-
+	if T.roleTimer > 0.7 then T.roleTimer = 0; pcall(F.roleStep) end
+	T.teamDiscTimer += dt
+	if T.teamDiscTimer > 1.0 then T.teamDiscTimer = 0; pcall(F.recomputeDisc) end
 	T.toolScan += dt
-	if T.toolScan > 1 then T.toolScan = 0; pcall(F.scanToolsFire) end
+	if T.toolScan > 1.2 then T.toolScan = 0; pcall(F.scanToolsFire) end
 
-	if CONFIG.Hooks and not S.namecallHooked and not S.directHooksOK then
+	if State.Optimizer then
+		T.optScan += dt
+		if T.optScan > 8 then T.optScan = 0; pcall(F.optimizerSweep) end
+		T.optDrain += dt
+		if T.optDrain > 0.15 then
+			T.optDrain = 0
+			pcall(F.optimizerDrain, 250)
+		end
+	end
+
+	if State.NightSky then
+		T.nightScan += dt
+		if T.nightScan > 0.6 then T.nightScan = 0; pcall(F.nightApply) end
+	end
+
+	if (CONFIG.Hooks or State.CrosshairShiftLock) and not S.namecallHooked and not S.directHooksOK then
 		T.hookRetry += dt
 		if T.hookRetry > 3 then T.hookRetry = 0; pcall(F.installSilentHooks) end
 	end
@@ -3929,12 +5552,22 @@ function F.stepRaw(dt)
 	pcall(F.applyLayout)
 
 	if State.NoClip then pcall(F.noclipStep, dt) end
-	if State.Spin then pcall(F.spinStep, dt) end
+	if State.Spin then
+		local alive = (S.spinAlign and S.spinAlign.Parent) or (S.spinGyro and S.spinGyro.Parent)
+		if S.spinHum and alive then pcall(F.spinStep, dt) else pcall(F.startSpin) end
+	end
 	if State.Immortal then pcall(F.immortalStep) end
 	if State.Hitbox then pcall(F.hitboxStep, dt) end
 
-	local o1, e1 = pcall(F.updateESP)
-	if not o1 then F.noteErr(e1) end
+	local needEsp = true
+	if State.Optimizer and F.optLevel() == "Max" then
+		S.espSkip += 1
+		needEsp = (S.espSkip % 2 == 0)
+	end
+	if needEsp then
+		local o1, e1 = pcall(F.updateESP)
+		if not o1 then F.noteErr(e1) end
+	end
 
 	if State.Fly then
 		if S.flyBV and S.flyBV.Parent and S.flyHRP and S.flyHum then
@@ -3977,16 +5610,17 @@ function F.stepRaw(dt)
 	S.aimActive = active
 
 	local aimPoint = F.getAimPoint()
-	U.fovCircle.Visible = CONFIG.ShowFov
+	U.fovCircle.Visible = CONFIG.ShowFov and not CONFIG.StreamMode
 	if U.fovCircle.Visible then U.fovCircle.Position = UDim2.fromOffset(aimPoint.X, aimPoint.Y) end
 
 	local o2, target = pcall(F.findTarget)
 	if not o2 then F.noteErr(target); target = nil end
+	S.curTarget = target
 
 	U.fovStroke.Color = C.WHITE
 	U.fovStroke.Transparency = target and 0.05 or 0.4
 
-	if target then
+	if target and not CONFIG.StreamMode then
 		local sp = F.worldToScreen(target.Position)
 		U.lockDot.Visible = true
 		if sp then U.lockDot.Position = UDim2.fromOffset(sp.X, sp.Y) end
@@ -3994,26 +5628,33 @@ function F.stepRaw(dt)
 		U.lockDot.Visible = false
 	end
 
+	pcall(F.crosshairStep, dt)
+
 	if CONFIG.Debug then
 		local hk = "fail"
 		if S.namecallHooked then hk = "namecall" elseif S.directHooksOK then hk = "direct" end
 		U.statusLabel.Text = string.format(
-			"obj:%d fov:%d esp:%d bots:%d fire:%s | gui:%d,%d scr:%dx%d | hook:%s mouse:%s",
+			"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | fps:%d",
 			S.dbgTargets, S.dbgInFov, S.dbgEsp, #botCache, firing and "yes" or "no",
-			GUI_OFF.X, GUI_OFF.Y, SCREEN_SIZE.X, SCREEN_SIZE.Y, hk,
-			S.mouseMetaHooked and "yes" or "no"
+			SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, math.floor(T.fps + 0.5)
 		)
-		U.statusLabel.Visible = true
+		U.statusLabel.Visible = not CONFIG.StreamMode
 	else
 		local tags = {}
 		if State.Aimbot then
 			local t = "MASTER/" .. CONFIG.Mode
+			if F.isMaxSpeed() then t = t .. " [LOCK]" end
 			if vectored and CONFIG.AimMode == "OnShoot" then
 				t = t .. (firing and " [shoot]" or " [wait]")
 			end
 			tags[#tags + 1] = t
 		end
 		if CONFIG.Magnet then tags[#tags + 1] = "MAGNET " .. CONFIG.MagnetTipo end
+		if State.Crosshair then tags[#tags + 1] = "XHAIR" end
+		if State.CrosshairShiftLock then
+			tags[#tags + 1] = S.shiftLockOn and "SHIFTLOCK LINK" or "SHIFTLOCK"
+		end
+		if CONFIG.IgnoreWallsShots then tags[#tags + 1] = "PIERCE" end
 		if State.Fly then tags[#tags + 1] = "FLY" end
 		if State.Speed then tags[#tags + 1] = "SPD" end
 		if State.NoClip then tags[#tags + 1] = "NOCLIP" end
@@ -4022,8 +5663,11 @@ function F.stepRaw(dt)
 		if State.FastFire then tags[#tags + 1] = "FASTFIRE" end
 		if State.NoReload then tags[#tags + 1] = "NORELOAD" end
 		if State.Immortal then tags[#tags + 1] = "IMMORTAL" end
+		if State.Optimizer then tags[#tags + 1] = "OPT/" .. F.optLevel() end
+		if State.NightSky then tags[#tags + 1] = "NIGHT" end
+		if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
 		U.statusLabel.Text = "FLEXZIN" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
-		U.statusLabel.Visible = #tags > 0
+		U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 	end
 
 	if not target then
@@ -4038,8 +5682,9 @@ function F.stepRaw(dt)
 		targetPos = targetPos + target.AssemblyLinearVelocity * comp
 	end
 
+	local snap = F.isMaxSpeed()
 	local speedA = F.speedAlpha(dt)
-	if S.aimPos and speedA < 0.999 then
+	if not snap and S.aimPos and speedA < 0.999 then
 		S.aimPos = S.aimPos:Lerp(targetPos, speedA)
 	else
 		S.aimPos = targetPos
@@ -4053,7 +5698,6 @@ function F.stepRaw(dt)
 		local dir = targetPos - camPos
 		if dir.Magnitude < 0.01 then return end
 		dir = dir.Unit
-
 		local goal
 		if CONFIG.AimAtMouse and not IS_MOBILE then
 			local mp = F.mouseAbs()
@@ -4083,9 +5727,10 @@ function F.stepRaw(dt)
 		local alpha = speedA
 		if vectored then alpha = math.min(1, alpha * 1.8) end
 		if vectored and CONFIG.AimMode == "OnShoot" then alpha = math.min(1, alpha * 2) end
+		if snap then alpha = 1 end
 
 		local angErr = math.deg(math.acos(math.clamp(c.CFrame.LookVector:Dot(goal.LookVector), -1, 1)))
-		if alpha >= 0.999 or angErr < 0.08 then
+		if snap or alpha >= 0.999 or angErr < 0.08 then
 			c.CFrame = goal
 		else
 			c.CFrame = c.CFrame:Lerp(goal, alpha)
@@ -4106,7 +5751,8 @@ if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
-print("[Flexzin] v46 loaded")
+pcall(F.recomputeDisc)
+print("[Flexzin] v49.6 loaded")
 
 ENV.FlexzinUnload = function()
 	pcall(function() RunService:UnbindFromRenderStep("FlexzinStep") end)
@@ -4120,6 +5766,9 @@ ENV.FlexzinUnload = function()
 	pcall(F.restoreWeapon, "reload")
 	pcall(F.restoreWeapon, "reloadbool")
 	pcall(F.restoreWeapon, "ammo")
+	pcall(F.optimizerOff)
+	pcall(F.nightOff)
+	pcall(F.fpsUnlockOff, true)
 	pcall(F.stopFly)
 	pcall(function() screenGui:Destroy() end)
 	if ENV.FlexzinGui == screenGui then ENV.FlexzinGui = nil end
@@ -4140,7 +5789,6 @@ if not ok then
 		holder.ResetOnSpawn = false
 		holder.DisplayOrder = 2147483647
 		holder.Parent = pg
-
 		local l = Instance.new("TextLabel")
 		l.Size = UDim2.new(1, -20, 0, 260)
 		l.Position = UDim2.fromOffset(10, 60)
