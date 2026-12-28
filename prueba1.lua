@@ -2389,7 +2389,8 @@ function F.drawEntry(key, char, label, isBot)
 	else
 		local jump = math.abs(bcx - d.sm[1]) + math.abs(bcy - d.sm[2])
 			+ math.abs(bw - d.sm[3]) + math.abs(bh - d.sm[4])
-		local k = jump > 240 and 1 or math.clamp((T.dt or 1 / 60) * 24, 0, 1)
+		-- casi instantaneo: pega al objetivo en 1-2 frames
+		local k = jump > 90 and 1 or math.clamp((T.dt or 1 / 60) * 45, 0, 1)
 		d.sm[1] = d.sm[1] + (bcx - d.sm[1]) * k
 		d.sm[2] = d.sm[2] + (bcy - d.sm[2]) * k
 		d.sm[3] = d.sm[3] + (bw - d.sm[3]) * k
@@ -4748,7 +4749,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.4"
+versionLbl.Text = "FEKAS0 1.2.5"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -7693,17 +7694,16 @@ function F.stepRaw(dt)
 	if State.Immortal then pcall(F.immortalStep) end
 	if State.Hitbox then pcall(F.hitboxStep, dt) end
 
+	-- ESP cada frame (preciso). Solo baja a medio ritmo si el frame se cae o el Optimizer esta en Max
 	local needEsp = true
-	if State.Optimizer and F.optLevel() == "Max" then
+	if (T.dt or 0) > 0.055 then
+		S.espSkip += 1
+		needEsp = (S.espSkip % 2 == 0)
+	elseif State.Optimizer and F.optLevel() == "Max" then
 		S.espSkip += 1
 		needEsp = (S.espSkip % 2 == 0)
 	end
-	-- ESP con limite de frecuencia: menos instancias por frame = menos crashes
-	S.espAcc += dt
-	local espStep = IS_MOBILE and 0.045 or 0.03
-	if #Players:GetPlayers() > 14 then espStep += 0.02 end
-	if needEsp and S.espAcc >= espStep then
-		S.espAcc = 0
+	if needEsp then
 		local o1, e1 = pcall(F.updateESP)
 		if not o1 then F.noteErr(e1) end
 	end
@@ -7968,7 +7968,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.4 loaded")
+print("[FEKAS0] v1.2.5 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
