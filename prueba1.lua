@@ -293,12 +293,15 @@ local CONFIG = {
 	TpSafe = true,
 	ImmortalMode = "Safe",
 
-	GhostSpeed = 60,
-	GhostPull = 45,
+	GhostSpeed = 18,
+	GhostPull = 90,
 	GhostRange = 70,
 	GhostReturn = true,
 	GhostMarker = true,
 	GhostMarkerSkel = true,
+	GhostFar = true,
+	GhostFarRange = 400,
+	GhostFarWalls = true,
 
 	HighFpsCap = 240,
 	HighFpsRadius = 120,
@@ -2020,11 +2023,14 @@ function F.findTarget()
 	end
 	local camPos = c.CFrame.Position
 	local now = os.clock()
-	local ignoreWalls = CONFIG.AimIgnoreWalls
+	local ignoreWalls = CONFIG.AimIgnoreWalls or (S.ghost ~= nil and CONFIG.GhostFar and CONFIG.GhostFarWalls) or false
 	local bias = CONFIG.AutoFire and 6 or (CONFIG.StickyBias or 1.35)
 
+	local ghostFar = (S.ghost ~= nil) and CONFIG.GhostFar
 	local ghostPos = (S.ghost and S.ghost.hrp and S.ghost.hrp.Parent) and S.ghost.hrp.Position or nil
-	local ghostRange = tonumber(CONFIG.GhostRange) or 70
+	local ghostRange = ghostFar and (tonumber(CONFIG.GhostFarRange) or 400) or (tonumber(CONFIG.GhostRange) or 70)
+	local maxDist = CONFIG.MaxDistance
+	if ghostFar then maxDist = math.max(maxDist, tonumber(CONFIG.GhostFarRange) or 400) end
 
 	local stickyPart, stickyScore, stickyValid = nil, math.huge, false
 	if CONFIG.Sticky and S.stickyChar and S.stickyChar.Parent and now < S.stickyUntil then
@@ -2051,7 +2057,7 @@ function F.findTarget()
 		if not part then return end
 		if ghostPos and (part.Position - ghostPos).Magnitude > ghostRange then return end
 		local wd = (part.Position - camPos).Magnitude
-		if wd > CONFIG.MaxDistance then return end
+		if wd > maxDist then return end
 		local sp = F.worldToScreen(part.Position)
 		if not sp then return end
 		local d = (sp - center).Magnitude
@@ -2852,7 +2858,7 @@ function F.ghostOn()
 		return
 	end
 
-	-- el cuerpo NO se ancla: queda fisico y con su idle, solo se frena la marcha
+	-- el cuerpo queda plantado, fisico y con su idle: los demas te ven ahi
 	local controls = F.ghostControls()
 	if controls then pcall(function() controls:Disable() end) end
 	local savedWalk = hum.WalkSpeed
@@ -2865,18 +2871,23 @@ function F.ghostOn()
 	local savedCamMode = S.camMode
 	local savedMode = CONFIG.Mode
 	local savedEngine = CONFIG.AimEngine
+	local savedWalls = CONFIG.IgnoreWallsShots
 	pcall(F.setCamMode, "silent", false)
+	if CONFIG.GhostFar and CONFIG.GhostFarWalls then
+		CONFIG.IgnoreWallsShots = true
+		pcall(F.installSilentHooks)
+	end
 
 	local savedCamType = c.CameraType
 	pcall(function() c.CameraType = Enum.CameraType.Scriptable end)
 
-	-- la camara arranca atras del cuerpo para que te veas
+	-- camara atras a altura de cabeza, como una tercera persona normal
 	local look = c.CFrame.LookVector
 	local flat = Vector3.new(look.X, 0, look.Z)
 	if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
 	flat = flat.Unit
-	local aimAt = hrp.Position + Vector3.new(0, 1.2, 0)
-	local startPos = aimAt - flat * 9 + Vector3.new(0, 1.4, 0)
+	local aimAt = hrp.Position + Vector3.new(0, 1.4, 0)
+	local startPos = aimAt - flat * 7 + Vector3.new(0, 1.6, 0)
 	local startCF = CFrame.lookAt(startPos, aimAt)
 	S.ghostCam = startCF
 	local sl = startCF.LookVector
@@ -2899,6 +2910,7 @@ function F.ghostOn()
 		savedWalk = savedWalk, savedAutoRotate = savedAutoRotate, savedPlatform = savedPlatform,
 		savedCamType = savedCamType,
 		savedCamMode = savedCamMode, savedMode = savedMode, savedEngine = savedEngine,
+		savedWalls = savedWalls,
 		hl = hl, marker = {}, label = nil, pullT = 0,
 	}
 	if IS_MOBILE then
@@ -2942,6 +2954,7 @@ function F.ghostOff()
 		end
 	end
 	if g.controls then pcall(function() g.controls:Enable() end) end
+	if g.savedWalls ~= nil then CONFIG.IgnoreWallsShots = g.savedWalls end
 
 	local c = F.getCam()
 	if c and g.savedCamType then
@@ -2951,6 +2964,7 @@ function F.ghostOff()
 	CONFIG.Mode = g.savedMode or "Vectored"
 	CONFIG.AimEngine = g.savedEngine or "Auto"
 	pcall(F.refreshModeUI)
+	pcall(F.refreshUI)
 	if IS_MOBILE and U.flyUpBtn and U.flyDownBtn then
 		U.flyUpBtn.Visible = State.Fly
 		U.flyDownBtn.Visible = State.Fly
@@ -2979,7 +2993,7 @@ function F.ghostCamStep(dt)
 		if S.flyDown then dir -= fwd end
 	end
 
-	local speed = tonumber(CONFIG.GhostSpeed) or 60
+	local speed = tonumber(CONFIG.GhostSpeed) or 18
 	if dir.Magnitude > 0.001 then
 		pos += dir.Unit * speed * dt
 	end
@@ -2989,7 +3003,7 @@ function F.ghostCamStep(dt)
 	local hrp = g.hrp
 	if hrp and hrp.Parent then
 		local dist = (hrp.Position - pos).Magnitude
-		local pull = tonumber(CONFIG.GhostPull) or 45
+		local pull = tonumber(CONFIG.GhostPull) or 90
 		g.pullT += dt
 		if dist > pull and g.pullT > 0.12 then
 			g.pullT = 0
@@ -5733,10 +5747,10 @@ F.makeToggle(U.pageMisc, 14, "Ghost: volver al desactivar", function() return CO
 end)
 U.ghostSpeedSlider = F.makeSlider(U.pageMisc, 15, "Ghost: velocidad", function() return CONFIG.GhostSpeed end, function(v)
 	CONFIG.GhostSpeed = v
-end, 10, 300, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+end, 10, 300, 2, function(v) return tostring(math.floor(v + 0.5)) end)
 U.ghostPullSlider = F.makeSlider(U.pageMisc, 16, "Ghost: distancia de arrastre", function() return CONFIG.GhostPull end, function(v)
 	CONFIG.GhostPull = v
-end, 15, 200, 5, function(v) return tostring(math.floor(v + 0.5)) end)
+end, 15, 300, 5, function(v) return tostring(math.floor(v + 0.5)) end)
 U.ghostRangeSlider = F.makeSlider(U.pageMisc, 17, "Ghost: rango de disparo", function() return CONFIG.GhostRange end, function(v)
 	CONFIG.GhostRange = v
 end, 20, 250, 5, function(v) return tostring(math.floor(v + 0.5)) end)
@@ -5745,6 +5759,27 @@ U.ghostPullBtn2.MouseButton1Click:Connect(function()
 	if not S.ghost then F.notify("Ghost apagado", false); return end
 	F.ghostPullNow()
 end)
+F.makeToggle(U.pageMisc, 19, "Ghost: disparar fuera de rango", function() return CONFIG.GhostFar end, function(v)
+	CONFIG.GhostFar = v
+	if U.ghostFarSlider then U.ghostFarSlider.row.Visible = v end
+	if U.ghostFarWallsBtn then U.ghostFarWallsBtn.Visible = v end
+	if S.ghost then
+		CONFIG.IgnoreWallsShots = (v and CONFIG.GhostFarWalls) or (S.ghost.savedWalls or false)
+		pcall(F.installSilentHooks)
+	end
+end)
+U.ghostFarSlider = F.makeSlider(U.pageMisc, 20, "Ghost: rango extendido", function() return CONFIG.GhostFarRange end, function(v)
+	CONFIG.GhostFarRange = v
+end, 50, 900, 10, function(v) return tostring(math.floor(v + 0.5)) end)
+U.ghostFarSlider.row.Visible = CONFIG.GhostFar
+U.ghostFarWallsBtn = F.makeToggle(U.pageMisc, 21, "Ghost: atravesar paredes", function() return CONFIG.GhostFarWalls end, function(v)
+	CONFIG.GhostFarWalls = v
+	if S.ghost and CONFIG.GhostFar then
+		CONFIG.IgnoreWallsShots = v
+		if v then pcall(F.installSilentHooks) end
+	end
+end)
+U.ghostFarWallsBtn.Visible = CONFIG.GhostFar
 
 F.makeSection(U.pageMisc, 0, "Magnet", "R")
 F.makeToggle(U.pageMisc, 1, "Magnet", function() return CONFIG.Magnet end, function(v)
@@ -6149,6 +6184,8 @@ function F.refreshUI()
 	if U.crossColorBtn then U.crossColorBtn.Visible = State.Crosshair end
 	if U.pierceShootBtn then U.pierceShootBtn.Visible = CONFIG.IgnoreWallsShots end
 	if U.pierceMaxSlider then U.pierceMaxSlider.row.Visible = CONFIG.IgnoreWallsShots end
+	if U.ghostFarSlider then U.ghostFarSlider.row.Visible = CONFIG.GhostFar end
+	if U.ghostFarWallsBtn then U.ghostFarWallsBtn.Visible = CONFIG.GhostFar end
 	if U.bypassBtn then U.bypassBtn.Text = "Bypass: " .. CONFIG.BypassLevel end
 	if U.speedModeBtn then U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode end
 	if U.flyModeBtn then U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode end
@@ -6201,9 +6238,10 @@ function F.applyConfig(data)
 	CONFIG.IgnoreWallsMax = math.clamp(CONFIG.IgnoreWallsMax or 12, 2, 30)
 	CONFIG.NoclipRadius = math.clamp(tonumber(CONFIG.NoclipRadius) or 22, 8, 60)
 	CONFIG.SpeedAccel = math.clamp(tonumber(CONFIG.SpeedAccel) or 120, 20, 2000)
-	CONFIG.GhostSpeed = math.clamp(tonumber(CONFIG.GhostSpeed) or 60, 10, 300)
-	CONFIG.GhostPull = math.clamp(tonumber(CONFIG.GhostPull) or 45, 15, 200)
+	CONFIG.GhostSpeed = math.clamp(tonumber(CONFIG.GhostSpeed) or 18, 10, 300)
+	CONFIG.GhostPull = math.clamp(tonumber(CONFIG.GhostPull) or 90, 15, 300)
 	CONFIG.GhostRange = math.clamp(tonumber(CONFIG.GhostRange) or 70, 20, 250)
+	CONFIG.GhostFarRange = math.clamp(tonumber(CONFIG.GhostFarRange) or 400, 50, 900)
 	CONFIG.HighFpsCap = math.clamp(tonumber(CONFIG.HighFpsCap) or 240, 60, 1000)
 	CONFIG.HighFpsRadius = math.clamp(tonumber(CONFIG.HighFpsRadius) or 120, 40, 500)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
@@ -7425,7 +7463,8 @@ function F.autoFireStep(target, alignDeg)
 	local sp = F.worldToScreen(target.Position)
 	if not sp then return end
 	if (sp - F.getAimPoint()).Magnitude > F.getFovPx() then return end
-	if CONFIG.AutoFireVisible and not F.hasLOS(target, 0.08) then return end
+	local wallsGhost = S.ghost ~= nil and CONFIG.GhostFar and CONFIG.GhostFarWalls
+	if CONFIG.AutoFireVisible and not wallsGhost and not F.hasLOS(target, 0.08) then return end
 	if CONFIG.Mode == "Vectored" and S.camMode ~= "silent" and alignDeg > (CONFIG.AutoFireAlign or 4) then return end
 
 	local now = os.clock()
