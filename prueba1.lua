@@ -311,10 +311,9 @@ local CONFIG = {
 	HighFpsRadius = 120,
 }
 
--- ================= LOADER v1.3.1 =================
--- OJO: el loader se define aqui, antes de que existan screenGui y State.
--- Por eso se declaran adelantados; si no, dentro de estas funciones
--- se resuelven como globales (nil) y el overlay queda sin padre.
+-- ================= LOADER v1.3.2 =================
+-- El loader se define aqui, antes de que existan screenGui y State.
+-- Se declaran adelantados para que estas funciones los vean como upvalues.
 local screenGui
 local State
 
@@ -425,8 +424,11 @@ function F.runInject()
 	if U.loader then U.loader:Destroy() end
 	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
 	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
-	State.MenuOpen = false
-	F.setMenuOpen(true)
+	-- el menu ya estaba visible debajo: solo asegurar estado limpio
+	State.MenuOpen = true
+	U.main.Visible = true
+	S.anim.s = 1
+	pcall(F.applyMenuTransform)
 	F.notify("Perfil cargado: " .. (prof and prof.name or "Universal"))
 end
 
@@ -435,6 +437,7 @@ function F.buildLoader()
 	if not screenGui or not screenGui.Parent then
 		pcall(F.attachGui, screenGui)
 	end
+
 	S.profIndex = 1
 	for i, p in ipairs(S.PROFILES) do
 		if p.place and p.place == game.PlaceId then S.profIndex = i; break end
@@ -485,7 +488,7 @@ function F.buildLoader()
 	v.TextSize = 11
 	v.TextColor3 = C.ACCENT_L
 	v.TextXAlignment = Enum.TextXAlignment.Left
-	v.Text = "v1.3.1  ·  elige perfil de juego"
+	v.Text = "v1.3.2  ·  elige perfil de juego"
 	v.ZIndex = 404
 	v.Parent = card
 
@@ -860,24 +863,26 @@ T.dt = 1 / 60
 -- ================= BYPASS / STEALTH (HARDENED) =================
 function F.bypassOn() return CONFIG.BypassLevel ~= "Off" end
 
+-- PlayerGui primero: gethui() existe en muchos ejecutores pero hay
+-- contenedores que no se dibujan. PlayerGui siempre renderiza.
 function F.guiCandidates()
 	local t = {}
-	if typeof(gethui) == "function" then
-		local o, h = pcall(gethui)
-		if o and h then t[#t + 1] = h end
-	end
-	if typeof(get_hidden_gui) == "function" then
-		local o, h = pcall(get_hidden_gui)
-		if o and h then t[#t + 1] = h end
-	end
-	local o1, cg = pcall(function() return game:GetService("CoreGui") end)
-	if o1 and cg then t[#t + 1] = cg end
 	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not pg then
 		local o2, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 10) end)
 		if o2 and p then pg = p end
 	end
 	if pg then t[#t + 1] = pg end
+	local o1, cg = pcall(function() return game:GetService("CoreGui") end)
+	if o1 and cg then t[#t + 1] = cg end
+	if typeof(gethui) == "function" then
+		local o, h = pcall(gethui)
+		if o and h and h ~= cg then t[#t + 1] = h end
+	end
+	if typeof(get_hidden_gui) == "function" then
+		local o, h = pcall(get_hidden_gui)
+		if o and h and h ~= cg then t[#t + 1] = h end
+	end
 	return t
 end
 
@@ -885,7 +890,10 @@ function F.attachGui(gui)
 	if not gui then return false end
 	for _, parent in ipairs(F.guiCandidates()) do
 		pcall(function() gui.Parent = parent end)
-		if gui.Parent then return true end
+		if gui.Parent then
+			pcall(function() gui.Enabled = true end)
+			return true
+		end
 	end
 	return false
 end
@@ -957,8 +965,11 @@ pcall(function() screenGui.ClipToDeviceSafeArea = false end)
 if CONFIG.BypassLevel ~= "Hard" then screenGui:SetAttribute("FEKAS0", true) end
 F.protectGui(screenGui)
 if not F.attachGui(screenGui) then error("no se pudo parentar el ScreenGui") end
+if not screenGui.Parent then error("ScreenGui sin padre tras attach") end
+screenGui.Enabled = true
 ENV.FEKAS0Gui = screenGui
 ENV.FEKAS0Owned = { screenGui }
+print("[FEKAS0] gui montada en " .. tostring(screenGui.Parent and screenGui.Parent.Name))
 
 function F.randomGuiName()
 	local n = STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)]
@@ -5113,7 +5124,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.3.1"
+versionLbl.Text = "FEKAS0 1.3.2"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -7320,19 +7331,21 @@ end)
 
 F.setTab("ESP")
 setThemeUI(false)
-State.MenuOpen = false
-U.main.Visible = false
-pcall(F.buildLoader)
+State.MenuOpen = true
+S.anim.s = 1
+U.main.Visible = true
+pcall(F.applyMenuTransform)
+print("[FEKAS0] ui lista")
 
--- fallback: si el loader no quedo montado, abrir el menu directo
-if not (U.loader and U.loader.Parent) then
+pcall(F.buildLoader)
+if not (U.loader and U.loader.Parent and U.loadCard and U.loadCard.Parent) then
+	pcall(function() if U.loader then U.loader:Destroy() end end)
 	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
 	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
 	U.main.Visible = true
-	State.MenuOpen = true
-	S.anim.s = 1
-	pcall(F.applyMenuTransform)
-	print("[FEKAS0] loader no disponible, abriendo menu directo")
+	print("[FEKAS0] loader no disponible, solo menu")
+else
+	print("[FEKAS0] loader montado")
 end
 
 task.defer(function()
@@ -7361,6 +7374,7 @@ task.delay(1.5, function()
 			U.main.Visible = true
 			State.MenuOpen = true
 		end
+		U.main.Visible = true
 		if U.main.AbsoluteSize.X < 40 or U.main.AbsoluteSize.Y < 40 then
 			U.uiScale.Scale = 1
 			S.anim.s = 1
@@ -7371,7 +7385,6 @@ task.delay(1.5, function()
 			T.lastVp = nil
 			F.applyLayout()
 		end
-		if not U.loader then U.main.Visible = true end
 	end)
 end)
 
@@ -8349,7 +8362,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.3.1 loaded")
+print("[FEKAS0] v1.3.2 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
@@ -8385,14 +8398,15 @@ end, function(e)
 end)
 
 if not ok then
+	print("[FEKAS0] ERROR: " .. tostring(err))
 	local parents = {}
-	local o1, hui = pcall(function() return gethui() end)
-	if o1 and hui then parents[#parents + 1] = hui end
-	local o2, cg = pcall(function() return game:GetService("CoreGui") end)
-	if o2 and cg then parents[#parents + 1] = cg end
 	local plr = game:GetService("Players").LocalPlayer
 	local pg = plr and plr:FindFirstChildOfClass("PlayerGui")
 	if pg then parents[#parents + 1] = pg end
+	local o2, cg = pcall(function() return game:GetService("CoreGui") end)
+	if o2 and cg then parents[#parents + 1] = cg end
+	local o1, hui = pcall(function() return gethui() end)
+	if o1 and hui then parents[#parents + 1] = hui end
 
 	local holder = Instance.new("ScreenGui")
 	holder.Name = "FEKAS0Err"
