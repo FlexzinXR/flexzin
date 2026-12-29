@@ -311,7 +311,13 @@ local CONFIG = {
 	HighFpsRadius = 120,
 }
 
--- ================= LOADER v1.3.0 =================
+-- ================= LOADER v1.3.1 =================
+-- OJO: el loader se define aqui, antes de que existan screenGui y State.
+-- Por eso se declaran adelantados; si no, dentro de estas funciones
+-- se resuelven como globales (nil) y el overlay queda sin padre.
+local screenGui
+local State
+
 S.injecting = false
 S.profIndex = 1
 
@@ -386,7 +392,7 @@ end
 function F.hardExit()
 	S.closing = true
 	if ENV.FEKAS0Unload then pcall(ENV.FEKAS0Unload)
-	else pcall(function() screenGui:Destroy() end) end
+	else pcall(function() if screenGui then screenGui:Destroy() end end) end
 end
 
 function F.runInject()
@@ -426,6 +432,9 @@ end
 
 function F.buildLoader()
 	if U.loader then return end
+	if not screenGui or not screenGui.Parent then
+		pcall(F.attachGui, screenGui)
+	end
 	S.profIndex = 1
 	for i, p in ipairs(S.PROFILES) do
 		if p.place and p.place == game.PlaceId then S.profIndex = i; break end
@@ -437,6 +446,7 @@ function F.buildLoader()
 	ov.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
 	ov.BackgroundTransparency = 0.06
 	ov.BorderSizePixel = 0
+	ov.Visible = true
 	ov.ZIndex = 400
 	ov.Parent = screenGui
 	U.loader = ov
@@ -475,7 +485,7 @@ function F.buildLoader()
 	v.TextSize = 11
 	v.TextColor3 = C.ACCENT_L
 	v.TextXAlignment = Enum.TextXAlignment.Left
-	v.Text = "v1.3.0  ·  elige perfil de juego"
+	v.Text = "v1.3.1  ·  elige perfil de juego"
 	v.ZIndex = 404
 	v.Parent = card
 
@@ -664,7 +674,7 @@ function F.buildLoader()
 end
 -- ================= /LOADER =================
 
-local State = {
+State = {
 	Aimbot = false,
 	AimbotBots = false,
 	EspMaster = false,
@@ -872,6 +882,7 @@ function F.guiCandidates()
 end
 
 function F.attachGui(gui)
+	if not gui then return false end
 	for _, parent in ipairs(F.guiCandidates()) do
 		pcall(function() gui.Parent = parent end)
 		if gui.Parent then return true end
@@ -934,7 +945,7 @@ local guiName = CONFIG.Stealth and STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAM
 local FLY_NAME  = CONFIG.Stealth and "BodyVelocity" or "FEKAS0Fly"
 local SPIN_NAME = CONFIG.Stealth and "BodyGyro" or "FEKAS0Spin"
 
-local screenGui = Instance.new("ScreenGui")
+screenGui = Instance.new("ScreenGui")
 screenGui.Name = guiName
 screenGui.IgnoreGuiInset = true
 screenGui.ResetOnSpawn = false
@@ -5102,7 +5113,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.3.0"
+versionLbl.Text = "FEKAS0 1.3.1"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -7313,6 +7324,17 @@ State.MenuOpen = false
 U.main.Visible = false
 pcall(F.buildLoader)
 
+-- fallback: si el loader no quedo montado, abrir el menu directo
+if not (U.loader and U.loader.Parent) then
+	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
+	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
+	U.main.Visible = true
+	State.MenuOpen = true
+	S.anim.s = 1
+	pcall(F.applyMenuTransform)
+	print("[FEKAS0] loader no disponible, abriendo menu directo")
+end
+
 task.defer(function()
 	task.wait(0.35)
 	pcall(F.calibrateGui)
@@ -7334,6 +7356,11 @@ task.delay(3, function() pcall(F.stealthScrub) end)
 
 task.delay(1.5, function()
 	pcall(function()
+		if U.loader and not U.loader.Parent then
+			U.loader = nil
+			U.main.Visible = true
+			State.MenuOpen = true
+		end
 		if U.main.AbsoluteSize.X < 40 or U.main.AbsoluteSize.Y < 40 then
 			U.uiScale.Scale = 1
 			S.anim.s = 1
@@ -8322,7 +8349,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.3.0 loaded")
+print("[FEKAS0] v1.3.1 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
@@ -8358,30 +8385,38 @@ end, function(e)
 end)
 
 if not ok then
-	local pg
-	local o, hui = pcall(function() return gethui() end)
-	if o and hui then pg = hui end
-	if not pg then pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") end
-	if pg then
-		local holder = Instance.new("ScreenGui")
-		holder.Name = "FEKAS0Err"
-		holder.ResetOnSpawn = false
-		holder.DisplayOrder = 2147483647
-		holder.Parent = pg
-		local l = Instance.new("TextLabel")
-		l.Size = UDim2.new(1, -20, 0, 260)
-		l.Position = UDim2.fromOffset(10, 60)
-		l.BackgroundColor3 = Color3.fromRGB(45, 8, 18)
-		l.BorderSizePixel = 0
-		l.TextColor3 = Color3.fromRGB(255, 140, 160)
-		l.Font = Enum.Font.Code
-		l.TextSize = 12
-		l.TextWrapped = true
-		l.TextXAlignment = Enum.TextXAlignment.Left
-		l.TextYAlignment = Enum.TextYAlignment.Top
-		l.Text = "[FEKAS0] " .. tostring(err)
-		l.ZIndex = 9999
-		l.Parent = holder
+	local parents = {}
+	local o1, hui = pcall(function() return gethui() end)
+	if o1 and hui then parents[#parents + 1] = hui end
+	local o2, cg = pcall(function() return game:GetService("CoreGui") end)
+	if o2 and cg then parents[#parents + 1] = cg end
+	local plr = game:GetService("Players").LocalPlayer
+	local pg = plr and plr:FindFirstChildOfClass("PlayerGui")
+	if pg then parents[#parents + 1] = pg end
+
+	local holder = Instance.new("ScreenGui")
+	holder.Name = "FEKAS0Err"
+	holder.ResetOnSpawn = false
+	holder.DisplayOrder = 2147483647
+
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -20, 0, 320)
+	l.Position = UDim2.fromOffset(10, 60)
+	l.BackgroundColor3 = Color3.fromRGB(45, 8, 18)
+	l.BorderSizePixel = 0
+	l.TextColor3 = Color3.fromRGB(255, 140, 160)
+	l.Font = Enum.Font.Code
+	l.TextSize = 12
+	l.TextWrapped = true
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextYAlignment = Enum.TextYAlignment.Top
+	l.Text = "[FEKAS0] " .. tostring(err)
+	l.ZIndex = 9999
+	l.Parent = holder
+
+	for _, p in ipairs(parents) do
+		pcall(function() holder.Parent = p end)
+		if holder.Parent then break end
 	end
 	warn("[FEKAS0] " .. tostring(err))
 end
