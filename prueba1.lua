@@ -15,7 +15,7 @@ local VirtualUser      = game:GetService("VirtualUser")
 local LocalPlayer = Players.LocalPlayer
 local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local HAS_FILE    = (typeof(writefile) == "function") and (typeof(readfile) == "function")
-local SAVE_NAME   = "FEKAS0_config.json"
+local SAVE_NAME   = "LUADEX_config.json"
 
 local ATAN2 = math.atan2 or math.atan
 
@@ -26,10 +26,31 @@ do
 end
 
 local ENV = (typeof(getgenv) == "function" and getgenv()) or _G
-if ENV.FEKAS0Unload then pcall(ENV.FEKAS0Unload) end
+if ENV.LUADEXUnload then pcall(ENV.LUADEXUnload) end
 
 local CONNS = {}
 local F, U, S, T, C, L = {}, {}, {}, {}, {}, {}
+
+local rng = Random.new()
+local function rndName(n)
+	local chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+	local out = {}
+	for i = 1, n do
+		local k = rng:NextInteger(1, #chars)
+		out[i] = chars:sub(k, k)
+	end
+	return table.concat(out)
+end
+
+local STEP_NAME  = "r" .. rndName(6)
+local GHOST_STEP = "g" .. rndName(6)
+
+local TAG_ATTR = (type(ENV.LUADEXTag) == "string" and ENV.LUADEXTag) or ("_" .. rndName(7))
+ENV.LUADEXTag = TAG_ATTR
+local TAG_ATTR_LEGACY = "LUADEX"
+
+local VERSION = "1.3.0"
+ENV.LUADEXState = { t = os.clock(), ver = VERSION }
 
 local UGS_CACHE = nil
 local function getUGS()
@@ -420,9 +441,14 @@ S.oldNamecall = nil
 S.wrappedNamecall = nil
 S.raycastHook = nil
 S.directHooksOK = false
+S.directList = {}
+S.hookBusy = false
+S.hookFails = 0
+S.hookIdleLimit = nil
 S.mouseProxy = nil
 S.mouseMetaHooked = false
 S.mouseOldIndex = nil
+S.mouseIndexHook = nil
 S.stepErrShown = false
 S.spinAlign, S.spinGyro, S.spinAtt, S.spinHum, S.spinAngle = nil, nil, nil, nil, 0
 S.animBound = nil
@@ -456,6 +482,8 @@ S.pierceDepth = 0
 S.losInside = false
 
 S.bypassT, S.jitT, S.jit = 0, 0, 0
+S.bypassNext = nil
+S.nameT = 0
 S.hookIdle, S.voidT = 0, 0
 
 S.ghost = nil
@@ -494,7 +522,7 @@ T.lastVp = Vector2.new()
 T.heldKind, T.heldToolCache, T.heldKindT = nil, nil, 0
 T.dt = 1 / 60
 
--- ================= BYPASS / STEALTH (HARDENED) =================
+-- ================= BYPASS / STEALTH (HARDENED v2) =================
 function F.bypassOn() return CONFIG.BypassLevel ~= "Off" end
 
 function F.guiCandidates()
@@ -519,9 +547,30 @@ function F.guiCandidates()
 end
 
 function F.attachGui(gui)
-	for _, parent in ipairs(F.guiCandidates()) do
-		pcall(function() gui.Parent = parent end)
-		if gui.Parent then return true end
+	local safe, rest = {}, {}
+	local protected
+	if typeof(gethui) == "function" then
+		local o, h = pcall(gethui)
+		if o and h then protected = h end
+	end
+	if typeof(get_hidden_gui) == "function" then
+		local o, h = pcall(get_hidden_gui)
+		if o and h and not protected then protected = h end
+	end
+	for _, p in ipairs(F.guiCandidates()) do
+		if p ~= protected then rest[#rest + 1] = p end
+	end
+	for i = #rest, 2, -1 do
+		local j = rng:NextInteger(1, i)
+		rest[i], rest[j] = rest[j], rest[i]
+	end
+	local lists = { rest }
+	if protected then table.insert(lists, 1, { protected }) end
+	for _, list in ipairs(lists) do
+		for _, parent in ipairs(list) do
+			pcall(function() gui.Parent = parent end)
+			if gui.Parent then return true end
+		end
 	end
 	return false
 end
@@ -537,8 +586,25 @@ function F.protectGui(gui)
 	end
 	try(protect_gui)
 	try(protectgui)
+	try(secure_gui)
 	local env = (typeof(getgenv) == "function" and getgenv()) or nil
-	if type(env) == "table" then try(env.protect_gui) end
+	if type(env) == "table" then
+		try(env.protect_gui)
+		try(env.protectgui)
+	end
+	if typeof(setthreadidentity) == "function" then
+		local getId = getthreadidentity or getidentity
+		if typeof(getId) == "function" then
+			local o, id = pcall(getId)
+			if o and id then
+				pcall(function()
+					setthreadidentity(8)
+					gui.Name = gui.Name
+					setthreadidentity(id)
+				end)
+			end
+		end
+	end
 	return hits > 0
 end
 
@@ -549,10 +615,10 @@ local function nuke(list)
 	end
 end
 
-nuke(ENV.FEKAS0Owned)
-ENV.FEKAS0Owned = nil
-if ENV.FEKAS0Gui and ENV.FEKAS0Gui.Parent then pcall(function() ENV.FEKAS0Gui:Destroy() end) end
-ENV.FEKAS0Gui = nil
+nuke(ENV.LUADEXOwned)
+ENV.LUADEXOwned = nil
+if ENV.LUADEXGui and ENV.LUADEXGui.Parent then pcall(function() ENV.LUADEXGui:Destroy() end) end
+ENV.LUADEXGui = nil
 
 do
 	local seen = {}
@@ -562,24 +628,33 @@ do
 			for _, c in ipairs(kids) do
 				if c:IsA("ScreenGui") and not seen[c] then
 					seen[c] = true
-					local o, tag = pcall(function() return c:GetAttribute("FEKAS0") end)
-					if o and tag then pcall(function() c:Destroy() end) end
+					local o1, a = pcall(function() return c:GetAttribute(TAG_ATTR) end)
+					local o2, b = pcall(function() return c:GetAttribute(TAG_ATTR_LEGACY) end)
+					if (o1 and a) or (o2 and b) then pcall(function() c:Destroy() end) end
 				end
 			end
 		end
 	end
 end
 
-local rng = Random.new()
-local STEP_NAME  = "rs" .. tostring(rng:NextInteger(1000, 9999))
-local GHOST_STEP = "rc" .. tostring(rng:NextInteger(1000, 9999))
+pcall(function()
+	local ch = LocalPlayer.Character
+	if not ch then return end
+	for _, d in ipairs(ch:GetDescendants()) do
+		if d.Name == "LUADEXFly" or d.Name == "LUADEXSpin" or d.Name == "LUADEXSpinAtt" then
+			pcall(function() d:Destroy() end)
+		end
+	end
+end)
+
 local STEALTH_NAMES = {
 	"GameGui", "GameUI", "HUD", "Interface", "MainUI", "PlayerUI",
 	"UIService", "CoreUI", "ScreenUI", "HUDService", "GameHUD",
+	"Overlay", "Viewport", "MainFrame", "UiRoot", "GuiRoot",
 }
-local guiName = CONFIG.Stealth and STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)] or "FEKAS0"
-local FLY_NAME  = CONFIG.Stealth and "BodyVelocity" or "FEKAS0Fly"
-local SPIN_NAME = CONFIG.Stealth and "BodyGyro" or "FEKAS0Spin"
+local guiName = CONFIG.Stealth and STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)] or "LUADEX"
+local FLY_NAME  = CONFIG.Stealth and "BodyVelocity" or "LUADEXFly"
+local SPIN_NAME = CONFIG.Stealth and "BodyGyro" or "LUADEXSpin"
 
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = guiName
@@ -590,11 +665,14 @@ screenGui.Enabled = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() screenGui.ClipToDeviceSafeArea = false end)
 
-if CONFIG.BypassLevel ~= "Hard" then screenGui:SetAttribute("FEKAS0", true) end
+if CONFIG.BypassLevel ~= "Hard" then
+	pcall(function() screenGui:SetAttribute(TAG_ATTR, true) end)
+	pcall(function() screenGui:SetAttribute(TAG_ATTR_LEGACY, true) end)
+end
 F.protectGui(screenGui)
 if not F.attachGui(screenGui) then error("no se pudo parentar el ScreenGui") end
-ENV.FEKAS0Gui = screenGui
-ENV.FEKAS0Owned = { screenGui }
+ENV.LUADEXGui = screenGui
+ENV.LUADEXOwned = { screenGui }
 
 function F.randomGuiName()
 	local n = STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)]
@@ -611,6 +689,14 @@ function F.stealthScrub()
 	local hard = CONFIG.BypassLevel == "Hard"
 	pcall(function() screenGui.Name = F.randomGuiName() end)
 	pcall(function() screenGui.Archivable = not hard end)
+	pcall(function() screenGui.ResetOnSpawn = false end)
+	pcall(function() screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling end)
+	if not hard then
+		pcall(function()
+			if not screenGui:GetAttribute(TAG_ATTR) then screenGui:SetAttribute(TAG_ATTR, true) end
+			if not screenGui:GetAttribute(TAG_ATTR_LEGACY) then screenGui:SetAttribute(TAG_ATTR_LEGACY, true) end
+		end)
+	end
 	local all = screenGui:GetDescendants()
 	if hard then
 		pcall(function()
@@ -648,7 +734,26 @@ function F.guiWatchdog()
 	pcall(F.attachGui, screenGui)
 end
 
+function F.orderWatch()
+	if CONFIG.BypassLevel ~= "Hard" or not CONFIG.BypassOrder then return end
+	local o, d = pcall(function() return screenGui.DisplayOrder end)
+	if o and (d < 150 or d > 800) then pcall(F.rerollOrder) end
+end
+
+function F.verifyMouse()
+	if not S.mouseMetaHooked then return end
+	if typeof(getrawmetatable) ~= "function" then return end
+	local ok, mt = pcall(getrawmetatable, realMouse)
+	if not ok or not mt then return end
+	if rawget(mt, "__index") == S.mouseIndexHook then return true end
+	local ro = pcall(setreadonly, mt, false)
+	pcall(function() mt.__index = S.mouseIndexHook end)
+	if ro then pcall(setreadonly, mt, true) end
+	return false
+end
+
 function F.hookVerify()
+	if S.hookBusy then return end
 	if not (S.namecallHooked or S.directHooksOK) then return end
 	local intact = false
 	if S.namecallHooked and S.wrappedNamecall and typeof(getrawmetatable) == "function" then
@@ -656,28 +761,58 @@ function F.hookVerify()
 		if ok and mt and rawget(mt, "__namecall") == S.wrappedNamecall then intact = true end
 	end
 	if S.directHooksOK and S.raycastHook and Workspace.Raycast == S.raycastHook then intact = true end
-	if intact then return end
-	-- limpiar antes de reinstalar: evita apilar capas de hooks
+	if intact then
+		pcall(F.verifyMouse)
+		for _, d in ipairs(S.directList) do
+			if d.obj[d.key] ~= d.fn then pcall(function() d.obj[d.key] = d.fn end) end
+		end
+		S.hookFails = 0
+		return
+	end
+	S.hookFails += 1
+	S.hookBusy = true
 	pcall(F.removeSilentHooks)
 	pcall(F.installSilentHooks)
+	S.hookBusy = false
+	if S.hookFails >= 4 then
+		S.hookFails = 0
+		if CONFIG.BypassLevel == "Hard" then pcall(F.rerollOrder) end
+	end
 end
 
 function F.bypassAudit()
 	if not F.bypassOn() then return end
 	pcall(F.guiWatchdog)
 	pcall(F.protectGui, screenGui)
+	pcall(F.orderWatch)
 	if CONFIG.HookVerify then pcall(F.hookVerify) end
+	S.nameT += 1
+	local limit = CONFIG.BypassLevel == "Hard" and 2 or 6
+	if S.nameT >= limit then
+		S.nameT = 0
+		pcall(function() screenGui.Name = F.randomGuiName() end)
+	end
 	if CONFIG.BypassLevel == "Hard" then
 		pcall(F.rerollOrder)
-		pcall(function() screenGui.Name = F.randomGuiName() end)
+		pcall(F.stealthScrub)
 	end
 end
 
 function F.antiAfk()
 	if not CONFIG.AntiAfk then return end
+	local mode = rng:NextInteger(1, 3)
 	pcall(function()
 		VirtualUser:CaptureController()
-		VirtualUser:ClickButton2(Vector2.new())
+		if mode == 1 then
+			VirtualUser:ClickButton2(Vector2.new())
+		elseif mode == 2 then
+			VirtualUser:ClickButton1(Vector2.new())
+		else
+			VirtualUser:ClickButton2(Vector2.new())
+			if typeof(mousemoverel) == "function" then
+				pcall(mousemoverel, rng:NextNumber(-1.5, 1.5), rng:NextNumber(-1.5, 1.5))
+			end
+		end
 	end)
 end
 
@@ -688,13 +823,17 @@ function F.hookHygiene(dt)
 	local need = CONFIG.Hooks or State.CrosshairShiftLock or CONFIG.IgnoreWallsShots
 	if need then
 		S.hookIdle = 0
-		if not S.namecallHooked and not S.directHooksOK then pcall(F.installSilentHooks) end
+		if not S.namecallHooked and not S.directHooksOK and not S.hookBusy then
+			pcall(F.installSilentHooks)
+		end
 		return
 	end
 	if not (S.namecallHooked or S.directHooksOK) then return end
 	S.hookIdle = (S.hookIdle or 0) + (dt or 0)
-	if S.hookIdle > 6 then
+	if not S.hookIdleLimit then S.hookIdleLimit = 5 + rng:NextNumber(0, 4) end
+	if S.hookIdle > S.hookIdleLimit then
 		S.hookIdle = 0
+		S.hookIdleLimit = nil
 		pcall(F.removeSilentHooks)
 	end
 end
@@ -714,8 +853,9 @@ end
 
 function F.bypassStep(dt)
 	S.bypassT += dt
-	if S.bypassT > 2 then
+	if S.bypassT > (S.bypassNext or 2) then
 		S.bypassT = 0
+		S.bypassNext = 1.8 + rng:NextNumber(0, 1.8)
 		if CONFIG.BypassAudit then pcall(F.bypassAudit) else pcall(F.guiWatchdog) end
 	end
 	pcall(F.hookHygiene, dt)
@@ -2803,7 +2943,7 @@ function F.startSpin()
 	if not hum or not hrp then return end
 	hum.AutoRotate = false
 	local att = Instance.new("Attachment")
-	att.Name = "FEKAS0SpinAtt"
+	att.Name = "LUADEXSpinAtt"
 	att.Parent = hrp
 	S.spinAtt = att
 	local okAO = pcall(function() return Instance.new("AlignOrientation") end)
@@ -3122,7 +3262,7 @@ function F.ghostCamApply()
 	end
 end
 
-pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
+pcall(function() RunService:UnbindFromRenderStep("LUADEXGhostCam") end)
 pcall(function() RunService:UnbindFromRenderStep(GHOST_STEP) end)
 pcall(function()
 	RunService:BindToRenderStep(GHOST_STEP, Enum.RenderPriority.Camera.Value + 2, function()
@@ -3341,7 +3481,7 @@ function F.optimizerSweep()
 		F.optimizerDrain(1500)
 	end)
 	S.opt.sweeping = false
-	if not ok then warn("[FEKAS0] optimizer: " .. tostring(err)) end
+	if not ok then warn("[LUADEX] optimizer: " .. tostring(err)) end
 end
 
 function F.optimizerOn()
@@ -3771,7 +3911,7 @@ function F.nightOn()
 		S.night.skyCreated = false
 	else
 		local s = Instance.new("Sky")
-		s.Name = "FEKAS0NightSky"
+		s.Name = "LUADEXNightSky"
 		s.SkyboxBk = S.NIGHT_TEXTURES.SkyboxBk
 		s.SkyboxDn = S.NIGHT_TEXTURES.SkyboxDn
 		s.SkyboxFt = S.NIGHT_TEXTURES.SkyboxFt
@@ -4599,7 +4739,7 @@ brandLbl.BackgroundTransparency = 1
 brandLbl.Font = Enum.Font.GothamBold
 brandLbl.TextSize = IS_MOBILE and 16 or 15
 brandLbl.TextColor3 = C.TEXT
-brandLbl.Text = "FEKAS0"
+brandLbl.Text = "LUADEX"
 brandLbl.ZIndex = 9
 brandLbl.Parent = titleBox
 F.regTxt(brandLbl, C.TEXT, C.TEXT_L)
@@ -4749,7 +4889,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.5"
+versionLbl.Text = "LUADEX " .. VERSION
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -6439,7 +6579,7 @@ function F.saveConfig()
 		if okW then F.notify("Settings saved")
 		else F.notify("Write failed", false) end
 	else
-		ENV.FEKAS0SavedConfig = txt
+		ENV.LUADEXSavedConfig = txt
 		F.notify("Saved (memory)")
 	end
 end
@@ -6450,7 +6590,7 @@ function F.loadConfig(quiet)
 		local okR, r = pcall(readfile, SAVE_NAME)
 		if okR then txt = r end
 	end
-	if not txt then txt = ENV.FEKAS0SavedConfig end
+	if not txt then txt = ENV.LUADEXSavedConfig end
 	if not txt then
 		if not quiet then F.notify("No saved settings", false) end
 		return false
@@ -6465,7 +6605,7 @@ function F.loadConfig(quiet)
 	return true
 end
 
--- botón flotante: círculo negro con F
+-- botón flotante: círculo negro con L
 U.openBtn = Instance.new("TextButton")
 U.openBtn.Size = UDim2.fromOffset(IS_MOBILE and 56 or 50, IS_MOBILE and 56 or 50)
 U.openBtn.Position = UDim2.fromOffset(16, 16 + TOPBAR)
@@ -6475,7 +6615,7 @@ U.openBtn.BorderSizePixel = 0
 U.openBtn.Font = Enum.Font.GothamBold
 U.openBtn.TextSize = IS_MOBILE and 23 or 21
 U.openBtn.TextColor3 = C.WHITE
-U.openBtn.Text = "F"
+U.openBtn.Text = "L"
 U.openBtn.Visible = false
 U.openBtn.AutoButtonColor = false
 U.openBtn.ZIndex = 20
@@ -6874,7 +7014,7 @@ function F.closeScript()
 	F.tween(U.main, { BackgroundTransparency = 1 }, 0.18)
 	F.tween(U.main, { Size = UDim2.fromOffset(L.MENU_W * 0.7, L.menuH * 0.7) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	task.delay(0.22, function()
-		if ENV.FEKAS0Unload then pcall(ENV.FEKAS0Unload) end
+		if ENV.LUADEXUnload then pcall(ENV.LUADEXUnload) end
 	end)
 end
 
@@ -6941,7 +7081,7 @@ end
 function F.setStreamMode(on)
 	CONFIG.StreamMode = on and true or false
 	F.applyStreamVis()
-	print("[FEKAS0] " .. (CONFIG.StreamMode and "Stream ON" or "Stream OFF"))
+	print("[LUADEX] " .. (CONFIG.StreamMode and "Stream ON" or "Stream OFF"))
 	pcall(F.refreshUI)
 end
 
@@ -6976,7 +7116,7 @@ task.defer(function()
 	pcall(F.bypassAudit)
 end)
 
-task.delay(3, function() pcall(F.stealthScrub) end)
+task.delay(2.4 + rng:NextNumber(0, 1.2), function() pcall(F.stealthScrub) end)
 
 task.delay(1.5, function()
 	pcall(function()
@@ -7028,7 +7168,8 @@ function F.installHook(obj, key, fn)
 	if typeof(hookfunction) == "function" then
 		local o = pcall(hookfunction, orig, fn)
 		if o then
-			HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "hook" }
+			HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "hook", fn = fn }
+			S.directList[#S.directList + 1] = { obj = obj, key = key, fn = fn }
 			reg = S.hookKeys[obj] or {}
 			reg[key] = true
 			S.hookKeys[obj] = reg
@@ -7037,7 +7178,8 @@ function F.installHook(obj, key, fn)
 	end
 	local o = pcall(function() obj[key] = fn end)
 	if o and obj[key] == fn then
-		HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "shadow" }
+		HOOKS[#HOOKS + 1] = { obj = obj, key = key, orig = orig, mode = "shadow", fn = fn }
+		S.directList[#S.directList + 1] = { obj = obj, key = key, fn = fn }
 		reg = S.hookKeys[obj] or {}
 		reg[key] = true
 		S.hookKeys[obj] = reg
@@ -7086,8 +7228,7 @@ function F.installMouseHook()
 	local oldIndex = rawget(mt, "__index")
 	if type(oldIndex) ~= "function" then return end
 	S.mouseOldIndex = oldIndex
-	local ro = pcall(setreadonly, mt, false)
-	mt.__index = function(self, k)
+	local hookFn = function(self, k)
 		if CONFIG.Hooks and S.aimActive and S.aimPos and F.silentAllows() then
 			if k == "UnitRay" then
 				local r = F.aimRay()
@@ -7107,12 +7248,17 @@ function F.installMouseHook()
 		end
 		return oldIndex(self, k)
 	end
+	S.mouseIndexHook = hookFn
+	local ro = pcall(setreadonly, mt, false)
+	mt.__index = hookFn
 	if ro then pcall(setreadonly, mt, true) end
 	S.mouseMetaHooked = true
 end
 
 function F.installSilentHooks()
 	if S.namecallHooked or S.directHooksOK then return end
+	if S.hookBusy then return end
+	S.hookBusy = true
 	buildMouseProxy()
 	F.installMouseHook()
 
@@ -7337,6 +7483,7 @@ function F.installSilentHooks()
 			end
 		end)
 	end
+	S.hookBusy = false
 end
 
 function F.removeSilentHooks()
@@ -7366,6 +7513,7 @@ function F.removeSilentHooks()
 		HOOKS[i] = nil
 	end
 	S.hookKeys = {}
+	S.directList = {}
 	S.directHooksOK = false
 	S.raycastHook = nil
 	if S.mouseMetaHooked and S.mouseOldIndex and realMouse then
@@ -7378,6 +7526,7 @@ function F.removeSilentHooks()
 			end
 		end)
 		S.mouseMetaHooked = false
+		S.mouseIndexHook = nil
 	end
 end
 
@@ -7389,7 +7538,7 @@ function F.noteErr(e)
 		S.stepErrShown = true
 		U.errLabel.Text = "Error: " .. tostring(e)
 		U.errLabel.Visible = true
-		warn("[FEKAS0] " .. tostring(e))
+		warn("[LUADEX] " .. tostring(e))
 	end
 end
 
@@ -7830,7 +7979,7 @@ function F.stepRaw(dt)
 			if State.NightSky then tags[#tags + 1] = "NIGHT" end
 			if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
 			if F.bypassOn() then tags[#tags + 1] = "BYPASS/" .. CONFIG.BypassLevel end
-			U.statusLabel.Text = "FEKAS0" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
+			U.statusLabel.Text = "LUADEX" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
 			U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 		end
 	end
@@ -7957,7 +8106,7 @@ function F.step(dt)
 	if not o then F.noteErr(e) end
 end
 
-pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
+pcall(function() RunService:UnbindFromRenderStep("LUADEXStep") end)
 pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
 local boundOK = pcall(function()
 	RunService:BindToRenderStep(STEP_NAME, Enum.RenderPriority.Last.Value, F.step)
@@ -7968,14 +8117,14 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.5 loaded")
+print("[LUADEX] v" .. VERSION .. " loaded")
 
-ENV.FEKAS0Unload = function()
+ENV.LUADEXUnload = function()
 	S.closing = true
 	pcall(function() RunService:UnbindFromRenderStep(STEP_NAME) end)
 	pcall(function() RunService:UnbindFromRenderStep(GHOST_STEP) end)
-	pcall(function() RunService:UnbindFromRenderStep("FEKAS0Step") end)
-	pcall(function() RunService:UnbindFromRenderStep("FEKAS0GhostCam") end)
+	pcall(function() RunService:UnbindFromRenderStep("LUADEXStep") end)
+	pcall(function() RunService:UnbindFromRenderStep("LUADEXGhostCam") end)
 	for _, c in ipairs(CONNS) do pcall(function() c:Disconnect() end) end
 	CONNS = {}
 	pcall(F.removeSilentHooks)
@@ -7995,8 +8144,8 @@ ENV.FEKAS0Unload = function()
 	pcall(F.fpsUnlockOff, true)
 	pcall(F.stopFly)
 	pcall(function() screenGui:Destroy() end)
-	if ENV.FEKAS0Gui == screenGui then ENV.FEKAS0Gui = nil end
-	ENV.FEKAS0Owned = nil
+	if ENV.LUADEXGui == screenGui then ENV.LUADEXGui = nil end
+	ENV.LUADEXOwned = nil
 end
 
 end, function(e)
@@ -8010,7 +8159,7 @@ if not ok then
 	if not pg then pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") end
 	if pg then
 		local holder = Instance.new("ScreenGui")
-		holder.Name = "FEKAS0Err"
+		holder.Name = "LUADEXErr"
 		holder.ResetOnSpawn = false
 		holder.DisplayOrder = 2147483647
 		holder.Parent = pg
@@ -8025,9 +8174,9 @@ if not ok then
 		l.TextWrapped = true
 		l.TextXAlignment = Enum.TextXAlignment.Left
 		l.TextYAlignment = Enum.TextYAlignment.Top
-		l.Text = "[FEKAS0] " .. tostring(err)
+		l.Text = "[LUADEX] " .. tostring(err)
 		l.ZIndex = 9999
 		l.Parent = holder
 	end
-	warn("[FEKAS0] " .. tostring(err))
+	warn("[LUADEX] " .. tostring(err))
 end
