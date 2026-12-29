@@ -17,7 +17,6 @@ local IS_MOBILE   = UserInputService.TouchEnabled and not UserInputService.Keybo
 local HAS_FILE    = (typeof(writefile) == "function") and (typeof(readfile) == "function")
 local SAVE_NAME   = "FEKAS0_config.json"
 
-local CALLER_CHECK = typeof(checkcaller) == "function"
 local ATAN2 = math.atan2 or math.atan
 
 local INSET = Vector2.new(0, 36)
@@ -203,7 +202,7 @@ local CONFIG = {
 	AimPart = "Head",
 	Mode = "Vectored",
 	AimMode = "Automatic",
-	AimEngine = "Camera",
+	AimEngine = "Auto",
 	AimLookFov = 90,
 	Prediction = 0.03,
 	PingComp = 0.3,
@@ -240,20 +239,17 @@ local CONFIG = {
 	SilentArea = true,
 	ShowFov = false,
 	Hooks = false,
-	HookMode = "Direct",
 	Stealth = true,
-	HiddenGui = true,
-	GuiAttrs = false,
 	EspColor = Color3.fromRGB(10, 132, 255),
 	EspDistance = 500,
 	LineMode = "Top",
 	LineThickness = 1,
-	HitboxExpand = 1.0,
+	HitboxExpand = 1.6,
 	HitboxMode = "Root",
-	HitboxBots = false,
+	HitboxBots = true,
 	HitboxSoloEnemigos = false,
 	HitboxSelf = false,
-	WalkSpeed = 40,
+	WalkSpeed = 60,
 	FlySpeed = 60,
 	SpinSpeed = 180,
 	FastFireRate = 0.05,
@@ -313,776 +309,9 @@ local CONFIG = {
 
 	HighFpsCap = 240,
 	HighFpsRadius = 120,
-
-	SafeMode = "balanced",
-	SafeGuard = true,
-	WriteBudget = 90,
 }
 
--- ================= ADAPTADOR DE JUEGO v1.4.0 =================
-local screenGui
-local State
-
-S.injecting = false
-
-S.adapt = {
-	rig = "unknown",
-	teams = false,
-	teamSrc = nil,
-	weapons = "none",
-	remotes = 0,
-	acSignals = {},
-	acLevel = "none",
-	risk = 0,
-	movement = "humanoid",
-	report = {},
-	done = false,
-}
-
-S.AC_WORDS = {
-	"anticheat", "antiexploit", "antihack", "antidup", "check", "verify",
-	"sanction", "detect", "honeypot", "sentinel", "shield", "guard",
-	"secur", "exploit", "cheat", "flag",
-}
-
-S.HINTS = {
-	[142823291] = "MM2", [286090429] = "Arsenal", [292439477] = "Phantom Forces",
-	[6872265039] = "BedWars", [2788229376] = "Da Hood", [2753915549] = "Blox Fruits",
-	[6516141723] = "Doors", [3453541507] = "Combat Warriors",
-}
-
-S.MODES = {
-	safe = {
-		name = "Bajo",
-		desc = "Solo lectura. Nada que el servidor pueda revertir",
-	},
-	balanced = {
-		name = "Auto",
-		desc = "El plan decide segun lo que detecte",
-	},
-	aggressive = {
-		name = "Alto",
-		desc = "Permite escrituras si el juego aguanta",
-	},
-}
-S.MODE_ORDER = { "safe", "balanced", "aggressive" }
-S.modeKey = "balanced"
-
-S.INJECT_STEPS = {
-	"Analizando rig…", "Leyendo servicios…", "Calibrando viewport…",
-	"Detectando equipos…", "Escaneando armas…", "Midiendo remotos…",
-	"Buscando anticheat…", "Calculando plan…", "Aplicando plan…",
-	"Optimizando GUI…", "Montando hooks…", "Verificando bypass…",
-	"Refrescando interfaz…", "Listo",
-}
-
-function F.acWord(name)
-	local n = F.norm(name)
-	for _, w in ipairs(S.AC_WORDS) do
-		if n:find(w, 1, true) then return w end
-	end
-	return nil
-end
-
-function F.scanAnticheat()
-	local found, count = {}, 0
-	local function scan(container, depth)
-		if not container or count >= 12 then return end
-		local ok, kids = pcall(function() return container:GetChildren() end)
-		if not ok or not kids then return end
-		for _, c in ipairs(kids) do
-			if count >= 12 then return end
-			if F.acWord(c.Name) then
-				local tag = c.Name
-				if #tag > 20 then tag = tag:sub(1, 20) end
-				if not found[tag] then found[tag] = true; count += 1 end
-			end
-			if depth > 0 and (c:IsA("Folder") or c:IsA("Model")) then scan(c, depth - 1) end
-		end
-	end
-	scan(game:GetService("ReplicatedStorage"), 2)
-	scan(game:GetService("ReplicatedFirst"), 1)
-	scan(Workspace, 1)
-	local list = {}
-	for k in pairs(found) do list[#list + 1] = k end
-	table.sort(list)
-	return list
-end
-
-function F.countRemotes()
-	local n = 0
-	local ok, descs = pcall(function() return game:GetService("ReplicatedStorage"):GetDescendants() end)
-	if not ok or not descs then return 0 end
-	for _, d in ipairs(descs) do
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
-			n += 1
-			if n >= 400 then break end
-		end
-	end
-	return n
-end
-
-function F.detectRig()
-	local char = LocalPlayer.Character
-	if not char then return "unknown" end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum then
-		local ok, rt = pcall(function() return hum.RigType end)
-		if ok and rt then
-			if rt == Enum.HumanoidRigType.R6 then return "R6" end
-			if rt == Enum.HumanoidRigType.R15 then return "R15" end
-		end
-	end
-	if char:FindFirstChild("UpperTorso") then return "R15" end
-	if char:FindFirstChild("Torso") then return "R6" end
-	local named = 0
-	for _, n in ipairs({ "Head", "Torso", "HumanoidRootPart" }) do
-		if char:FindFirstChild(n) then named += 1 end
-	end
-	if named >= 2 then return "R6" end
-	return "custom"
-end
-
-function F.detectTeams()
-	local counts, seen, n = {}, {}, 0
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer then
-			n += 1
-			local m = F.teamSrcMap(p)
-			for src, v in pairs(m) do
-				local key = src .. "\1" .. v
-				if not seen[key] then
-					seen[key] = true
-					counts[src] = (counts[src] or 0) + 1
-				end
-			end
-		end
-	end
-	if n < 2 then return false end
-	for _, src in ipairs(S.TEAM_SRC_ORDER) do
-		if (counts[src] or 0) >= 2 then
-			S.adapt.teamSrc = src
-			return true
-		end
-	end
-	return false
-end
-
-function F.detectWeapons()
-	local gun, bow, melee = 0, 0, 0
-	local function scan(container)
-		if not container then return end
-		for _, t in ipairs(container:GetChildren()) do
-			if t:IsA("Tool") then
-				local k = F.weaponKind(t)
-				if k == "gun" then gun += 1
-				elseif k == "bow" then bow += 1
-				else melee += 1 end
-			end
-		end
-	end
-	scan(LocalPlayer.Character)
-	scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
-	if gun > 0 then return "gun" end
-	if bow > 0 then return "bow" end
-	if melee > 0 then return "melee" end
-	return "none"
-end
-
-function F.detectGame()
-	local a = S.adapt
-	a.acSignals = F.scanAnticheat()
-	a.remotes = F.countRemotes()
-	a.rig = F.detectRig()
-	a.teams = F.detectTeams()
-	a.weapons = F.detectWeapons()
-	local char = LocalPlayer.Character
-	a.movement = (char and char:FindFirstChildOfClass("Humanoid")) and "humanoid" or "custom"
-
-	local risk = 0
-	risk += math.min(#a.acSignals * 16, 48)
-	if a.rig == "custom" then risk += 14 end
-	if a.remotes > 60 then risk += 12 elseif a.remotes > 25 then risk += 6 end
-	if a.movement == "custom" then risk += 12 end
-	if a.teams then risk += 4 end
-	if typeof(hookmetamethod) ~= "function" then risk += 10 end
-	if typeof(getrawmetatable) ~= "function" then risk += 8 end
-	a.risk = math.clamp(risk, 0, 100)
-	a.acLevel = (#a.acSignals >= 3 and "high") or (#a.acSignals >= 1 and "low") or "none"
-
-	local rep = {}
-	rep[#rep + 1] = "rig: " .. a.rig .. "  movimiento: " .. a.movement
-	rep[#rep + 1] = "equipos: " .. (a.teams and ("si (" .. tostring(a.teamSrc) .. ")") or "no")
-	rep[#rep + 1] = "armas: " .. a.weapons
-	rep[#rep + 1] = "remotos: " .. tostring(a.remotes)
-	rep[#rep + 1] = "anticheat: " .. (#a.acSignals > 0 and table.concat(a.acSignals, ", ") or "sin señales")
-	a.report = rep
-	a.done = true
-	return a
-end
-
--- ================= PLAN ADAPTATIVO =================
--- Nada de presets. Se calcula que se puede tocar segun el juego.
-S.plan = nil
-
-function F.buildPlan()
-	local a = S.adapt
-	local ceiling = S.modeKey
-
-	local p = {
-		engine = "Camera",
-		hookMode = CONFIG.HookMode,
-		hooks = false,
-		hitbox = false,
-		hitboxExpand = 1.0,
-		speed = false,
-		speedMode = "Safe",
-		walkSpeed = 32,
-		fly = false,
-		immortal = false,
-		espFps = 60,
-		writeBudget = 110,
-		esp = true,
-		aimbot = true,
-		autoFire = false,
-		notes = {},
-	}
-	local function note(t) p.notes[#p.notes + 1] = t end
-
-	if ceiling == "safe" then
-		p.hooks, p.hitbox, p.speed, p.fly, p.immortal = false, false, false, false, false
-		p.espFps = 20
-		p.writeBudget = 45
-		note("techo bajo")
-	elseif ceiling == "aggressive" then
-		p.espFps = 60
-		p.writeBudget = 260
-		note("techo alto")
-	else
-		p.espFps = 30
-		p.writeBudget = 100
-	end
-
-	-- el juego manda sobre el techo
-	if a.acLevel == "high" then
-		p.hooks, p.hitbox, p.speed, p.fly, p.immortal = false, false, false, false, false
-		p.espFps = math.min(p.espFps, 20)
-		p.writeBudget = math.min(p.writeBudget, 40)
-		note("anticheat fuerte: solo lectura")
-	elseif a.acLevel == "low" then
-		p.hooks, p.hitbox = false, false
-		p.espFps = math.min(p.espFps, 30)
-		p.writeBudget = math.min(p.writeBudget, 70)
-		note("señales de anticheat: sin hooks ni hitbox")
-	end
-
-	if a.rig == "custom" then
-		p.hitbox = false
-		p.hitboxExpand = 1.0
-		note("rig custom: sin hitbox")
-	end
-	if a.movement ~= "humanoid" then
-		p.speed, p.fly = false, false
-		note("movimiento custom: sin speed/fly")
-	end
-	if typeof(hookmetamethod) ~= "function" and typeof(getrawmetatable) ~= "function" then
-		p.hooks = false
-		note("ejecutor sin hooks: motor Camera")
-	end
-	if a.weapons == "none" then
-		p.autoFire = false
-	end
-
-	if ceiling == "aggressive" and a.acLevel == "none" and a.rig ~= "custom" then
-		p.hitbox = true
-		p.hitboxExpand = 1.25
-		if a.movement == "humanoid" then
-			p.speed = true
-			p.walkSpeed = 48
-		end
-		if typeof(hookmetamethod) == "function" or typeof(getrawmetatable) == "function" then
-			p.hooks = true
-			note("juego limpio: hooks permitidos")
-		end
-	end
-	if p.speed and p.walkSpeed > 0 then
-		p.speedMode = (a.acLevel == "none") and "Normal" or "Safe"
-	end
-	p.risk = a.risk
-	return p
-end
-
-function F.planReport()
-	local p = S.plan
-	if not p then return { "sin plan" } end
-	local r = {}
-	r[#r + 1] = "motor: " .. (p.engine == "Camera" and "camara (local)" or p.engine)
-	r[#r + 1] = "hooks: " .. (p.hooks and "si (" .. p.hookMode .. ")" or "no")
-	r[#r + 1] = "hitbox: " .. (p.hitbox and ("si " .. string.format("%.2fx", p.hitboxExpand)) or "no")
-	r[#r + 1] = "speed: " .. (p.speed and (p.walkSpeed .. " (" .. p.speedMode .. ")") or "no")
-	r[#r + 1] = "escrituras: " .. tostring(p.writeBudget) .. "  esp: " .. p.espFps .. "fps"
-	if #p.notes > 0 then r[#r + 1] = "notas: " .. table.concat(p.notes, " · ") end
-	return r
-end
-
-function F.applyPlan()
-	local p = S.plan or F.buildPlan()
-	S.plan = p
-	CONFIG.SafeMode = S.modeKey
-	CONFIG.SpeedMode = p.speedMode
-	CONFIG.WalkSpeed = p.walkSpeed
-	CONFIG.HitboxExpand = p.hitboxExpand
-	CONFIG.HitboxBots = p.hitbox
-	CONFIG.WriteBudget = p.writeBudget
-	CONFIG.AimEngine = (p.engine == "Camera") and "Camera" or "Auto"
-	CONFIG.AutoFire = p.autoFire
-	CONFIG.TeamCheck = S.adapt.teams
-	CONFIG.EspTeamCheck = S.adapt.teams
-	CONFIG.SpeedJitter = p.speed and p.speedMode ~= "Safe"
-	if S.adapt.rig == "R6" or S.adapt.rig == "custom" then CONFIG.HitboxMode = "Root" end
-
-	State.Aimbot = p.aimbot
-	State.AimbotBots = false
-	State.EspMaster = p.esp
-	State.EspBox = true
-	State.EspName = true
-	State.Notifs = true
-	State.Speed = p.speed
-	State.Hitbox = p.hitbox
-	State.Fly = p.fly
-	State.Immortal = p.immortal
-	State.HighFps = false
-	State.FpsUnlock = false
-	State.Optimizer = false
-	State.NightSky = false
-	State.Crosshair = false
-	State.Ghost = false
-	State.NoClip = false
-	State.Spin = false
-
-	pcall(F.setCamMode, "cframe", false)
-	pcall(F.refreshUI)
-	if State.Speed then pcall(F.applySpeed, true) end
-end
-
-function F.applyProfile()
-	S.plan = F.buildPlan()
-	F.applyPlan()
-end
-
-function F.hardExit()
-	S.closing = true
-	if ENV.FEKAS0Unload then pcall(ENV.FEKAS0Unload)
-	else pcall(function() if screenGui then screenGui:Destroy() end end) end
-end
-
-function F.runInject()
-	if S.injecting then return end
-	S.injecting = true
-	if not S.adapt.done then pcall(F.detectGame) end
-	S.plan = F.buildPlan()
-	local plan = S.plan
-	if U.loadInject then
-		U.loadInject.Text = "INJECTANDO…"
-		U.loadInject.BackgroundTransparency = 0.45
-	end
-	if U.loadExit then U.loadExit.Active = false end
-	local total = #S.INJECT_STEPS
-	for i = 1, total do
-		if not U.loader or not U.loader.Parent then return end
-		if U.loadStep then U.loadStep.Text = S.INJECT_STEPS[i] end
-		if U.loadBarFill then
-			F.tween(U.loadBarFill, { Size = UDim2.new(i / total, 0, 1, 0) }, 0.16)
-		end
-		if U.loadPct then U.loadPct.Text = tostring(math.floor((i / total) * 100)) .. "%" end
-		if i == 5 then pcall(F.applyPlan) end
-		if i == 8 then pcall(F.calibrateGui) end
-		if i == 10 then pcall(F.applyLayout) end
-		if i == 12 then pcall(F.recomputeDisc) end
-		task.wait(0.06 + (i % 4) * 0.035)
-	end
-	task.wait(0.12)
-	F.tween(U.loader, { BackgroundTransparency = 1 }, 0.28)
-	if U.loadCard then F.tween(U.loadCard, { BackgroundTransparency = 1 }, 0.28) end
-	task.wait(0.3)
-	if U.loader then U.loader:Destroy() end
-	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
-	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
-	State.MenuOpen = true
-	U.main.Visible = true
-	S.anim.s = 1
-	pcall(F.applyMenuTransform)
-	F.notify("Plan " .. (S.MODES[S.modeKey] and S.MODES[S.modeKey].name or "?") .. " · riesgo " .. tostring(S.adapt.risk))
-end
-
-function F.buildLoader()
-	if U.loader then return end
-	if not screenGui or not screenGui.Parent then pcall(F.attachGui, screenGui) end
-
-	pcall(F.detectGame)
-	local auto = "balanced"
-	if S.adapt.risk >= 45 then auto = "safe" elseif S.adapt.risk < 18 then auto = "aggressive" end
-	S.modeKey = auto
-	S.plan = F.buildPlan()
-
-	local ov = Instance.new("Frame")
-	ov.Name = "Loader"
-	ov.Size = UDim2.fromScale(1, 1)
-	ov.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
-	ov.BackgroundTransparency = 0.06
-	ov.BorderSizePixel = 0
-	ov.Visible = true
-	ov.ZIndex = 400
-	ov.Parent = screenGui
-	U.loader = ov
-
-	local cardW = IS_MOBILE and 300 or 440
-	local cardH = IS_MOBILE and 524 or 544
-	local card = Instance.new("Frame")
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(cardW, cardH)
-	card.ZIndex = 402
-	card.Parent = ov
-	F.glassify(card, 16, Color3.fromRGB(10, 10, 14), 0.02)
-	U.loadCard = card
-	local fit = Instance.new("UIScale")
-	fit.Scale = 1
-	fit.Parent = card
-
-	local t = Instance.new("TextLabel")
-	t.Position = UDim2.fromOffset(20, 16)
-	t.Size = UDim2.new(1, -40, 0, 30)
-	t.BackgroundTransparency = 1
-	t.Font = Enum.Font.GothamBold
-	t.TextSize = IS_MOBILE and 24 or 26
-	t.TextColor3 = C.WHITE
-	t.TextXAlignment = Enum.TextXAlignment.Left
-	t.Text = "FEKAS0"
-	t.ZIndex = 404
-	t.Parent = card
-
-	local v = Instance.new("TextLabel")
-	v.Position = UDim2.fromOffset(20, 46)
-	v.Size = UDim2.new(1, -110, 0, 14)
-	v.BackgroundTransparency = 1
-	v.Font = Enum.Font.GothamMedium
-	v.TextSize = 11
-	v.TextColor3 = C.ACCENT_L
-	v.TextXAlignment = Enum.TextXAlignment.Left
-	v.Text = "v1.4.0  ·  plan adaptativo, sin preset"
-	v.ZIndex = 404
-	v.Parent = card
-
-	local reBtn = Instance.new("TextButton")
-	reBtn.AnchorPoint = Vector2.new(1, 0)
-	reBtn.Position = UDim2.new(1, -16, 0, 42)
-	reBtn.Size = UDim2.fromOffset(78, 20)
-	reBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-	reBtn.BorderSizePixel = 0
-	reBtn.Font = Enum.Font.GothamBold
-	reBtn.TextSize = 9
-	reBtn.TextColor3 = C.ACCENT_L
-	reBtn.Text = "RE-ANALIZAR"
-	reBtn.AutoButtonColor = false
-	reBtn.ZIndex = 405
-	reBtn.Parent = card
-	F.rounded(reBtn, 6)
-	F.pressFx(reBtn)
-
-	local div = Instance.new("Frame")
-	div.Position = UDim2.fromOffset(20, 70)
-	div.Size = UDim2.new(1, -40, 0, 1)
-	div.BackgroundColor3 = C.LINE
-	div.BorderSizePixel = 0
-	div.ZIndex = 404
-	div.Parent = card
-
-	local hint = S.HINTS[game.PlaceId]
-
-	local rep = Instance.new("Frame")
-	rep.Position = UDim2.fromOffset(14, 80)
-	rep.Size = UDim2.new(1, -28, 0, 150)
-	rep.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-	rep.BackgroundTransparency = 0.04
-	rep.BorderSizePixel = 0
-	rep.ZIndex = 404
-	rep.Parent = card
-	F.rounded(rep, 10)
-
-	local rTitle = Instance.new("TextLabel")
-	rTitle.Position = UDim2.fromOffset(10, 6)
-	rTitle.Size = UDim2.new(1, -20, 0, 12)
-	rTitle.BackgroundTransparency = 1
-	rTitle.Font = Enum.Font.GothamBold
-	rTitle.TextSize = 9
-	rTitle.TextColor3 = C.ACCENT_L
-	rTitle.TextXAlignment = Enum.TextXAlignment.Left
-	rTitle.Text = "ANALISIS" .. (hint and (" · " .. hint) or "")
-	rTitle.ZIndex = 405
-	rTitle.Parent = rep
-
-	local rText = Instance.new("TextLabel")
-	rText.Position = UDim2.fromOffset(10, 20)
-	rText.Size = UDim2.new(1, -20, 0, 66)
-	rText.BackgroundTransparency = 1
-	rText.Font = Enum.Font.Code
-	rText.TextSize = 10
-	rText.TextColor3 = C.SUB
-	rText.TextXAlignment = Enum.TextXAlignment.Left
-	rText.TextYAlignment = Enum.TextYAlignment.Top
-	rText.TextWrapped = true
-	rText.ZIndex = 405
-	rText.Parent = rep
-
-	local pTitle = Instance.new("TextLabel")
-	pTitle.Position = UDim2.fromOffset(10, 88)
-	pTitle.Size = UDim2.new(1, -20, 0, 12)
-	pTitle.BackgroundTransparency = 1
-	pTitle.Font = Enum.Font.GothamBold
-	pTitle.TextSize = 9
-	pTitle.TextColor3 = C.GRN_DOT
-	pTitle.TextXAlignment = Enum.TextXAlignment.Left
-	pTitle.Text = "PLAN"
-	pTitle.ZIndex = 405
-	pTitle.Parent = rep
-
-	local pText = Instance.new("TextLabel")
-	pText.Position = UDim2.fromOffset(10, 102)
-	pText.Size = UDim2.new(1, -20, 0, 40)
-	pText.BackgroundTransparency = 1
-	pText.Font = Enum.Font.Code
-	pText.TextSize = 10
-	pText.TextColor3 = C.ACCENT_L
-	pText.TextXAlignment = Enum.TextXAlignment.Left
-	pText.TextYAlignment = Enum.TextYAlignment.Top
-	pText.TextWrapped = true
-	pText.ZIndex = 405
-	pText.Parent = rep
-
-	local riskLbl = Instance.new("TextLabel")
-	riskLbl.Position = UDim2.fromOffset(10, 142)
-	riskLbl.Size = UDim2.fromOffset(200, 10)
-	riskLbl.BackgroundTransparency = 1
-	riskLbl.Font = Enum.Font.GothamBold
-	riskLbl.TextSize = 9
-	riskLbl.TextColor3 = C.SUB
-	riskLbl.TextXAlignment = Enum.TextXAlignment.Left
-	riskLbl.Text = "riesgo " .. tostring(S.adapt.risk) .. "%"
-	riskLbl.ZIndex = 405
-	riskLbl.Parent = rep
-
-	local riskTrack = Instance.new("Frame")
-	riskTrack.Position = UDim2.fromOffset(120, 146)
-	riskTrack.Size = UDim2.new(1, -130, 0, 3)
-	riskTrack.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
-	riskTrack.BorderSizePixel = 0
-	riskTrack.ZIndex = 405
-	riskTrack.Parent = rep
-	F.rounded(riskTrack, 9999)
-
-	local riskFill = Instance.new("Frame")
-	riskFill.Size = UDim2.new(S.adapt.risk / 100, 0, 1, 0)
-	riskFill.BackgroundColor3 = S.adapt.risk >= 45 and C.RED
-		or (S.adapt.risk >= 18 and C.YEL_DOT or C.GRN_DOT)
-	riskFill.BorderSizePixel = 0
-	riskFill.ZIndex = 406
-	riskFill.Parent = riskTrack
-	F.rounded(riskFill, 9999)
-
-	local list = Instance.new("Frame")
-	list.Position = UDim2.fromOffset(14, 238)
-	list.Size = UDim2.new(1, -28, 0, 3 * 46)
-	list.BackgroundTransparency = 1
-	list.ZIndex = 403
-	list.Parent = card
-	local lay = Instance.new("UIListLayout")
-	lay.Padding = UDim.new(0, 6)
-	lay.SortOrder = Enum.SortOrder.LayoutOrder
-	lay.Parent = list
-
-	local btns = {}
-	local function renderSel()
-		for k, b in pairs(btns) do
-			local on = (k == S.modeKey)
-			b.BackgroundColor3 = on and C.ACCENT_D or Color3.fromRGB(20, 20, 26)
-			b.BackgroundTransparency = on and 0.1 or 0.05
-			local s = b:FindFirstChildOfClass("UIStroke")
-			if s then
-				s.Color = on and C.ACCENT or Color3.fromRGB(255, 255, 255)
-				s.Transparency = on and 0.3 or 0.9
-			end
-			local n = b:FindFirstChild("pn")
-			if n then n.TextColor3 = on and C.WHITE or C.TEXT end
-		end
-	end
-
-	local function renderPlan()
-		if S.injecting then return end
-		S.plan = F.buildPlan()
-		pText.Text = table.concat(F.planReport(), "\n")
-		rText.Text = table.concat(S.adapt.report, "\n")
-		riskLbl.Text = "riesgo " .. tostring(S.adapt.risk) .. "%"
-		riskFill.Size = UDim2.new(S.adapt.risk / 100, 0, 1, 0)
-		riskFill.BackgroundColor3 = S.adapt.risk >= 45 and C.RED
-			or (S.adapt.risk >= 18 and C.YEL_DOT or C.GRN_DOT)
-	end
-
-	for i, key in ipairs(S.MODE_ORDER) do
-		local p = S.MODES[key]
-		local b = Instance.new("TextButton")
-		b.LayoutOrder = i
-		b.Size = UDim2.new(1, 0, 0, 44)
-		b.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-		b.BackgroundTransparency = 0.05
-		b.BorderSizePixel = 0
-		b.Text = ""
-		b.AutoButtonColor = false
-		b.ZIndex = 404
-		b.Parent = list
-		F.rounded(b, 9)
-		local s = Instance.new("UIStroke")
-		s.Color = Color3.fromRGB(255, 255, 255)
-		s.Thickness = 1
-		s.Transparency = 0.9
-		s.Parent = b
-		F.pressFx(b)
-
-		local n = Instance.new("TextLabel")
-		n.Name = "pn"
-		n.Position = UDim2.fromOffset(12, 6)
-		n.Size = UDim2.new(1, -24, 0, 16)
-		n.BackgroundTransparency = 1
-		n.Font = Enum.Font.GothamBold
-		n.TextSize = 13
-		n.TextColor3 = C.TEXT
-		n.TextXAlignment = Enum.TextXAlignment.Left
-		n.TextTruncate = Enum.TextTruncate.AtEnd
-		n.Text = p.name .. (key == auto and "  ·  sugerido" or "")
-		n.ZIndex = 405
-		n.Parent = b
-
-		local d = Instance.new("TextLabel")
-		d.Position = UDim2.fromOffset(12, 23)
-		d.Size = UDim2.new(1, -24, 0, 14)
-		d.BackgroundTransparency = 1
-		d.Font = Enum.Font.GothamMedium
-		d.TextSize = 10
-		d.TextColor3 = C.SUB
-		d.TextXAlignment = Enum.TextXAlignment.Left
-		d.TextTruncate = Enum.TextTruncate.AtEnd
-		d.Text = p.desc
-		d.ZIndex = 405
-		d.Parent = b
-
-		btns[key] = b
-		b.MouseButton1Click:Connect(function()
-			if S.injecting then return end
-			S.modeKey = key
-			renderSel()
-			renderPlan()
-		end)
-	end
-	renderSel()
-	renderPlan()
-
-	reBtn.MouseButton1Click:Connect(function()
-		if S.injecting then return end
-		pcall(F.detectGame)
-		renderPlan()
-	end)
-
-	local step = Instance.new("TextLabel")
-	step.AnchorPoint = Vector2.new(0, 1)
-	step.Position = UDim2.new(0, 18, 1, -92)
-	step.Size = UDim2.new(1, -90, 0, 14)
-	step.BackgroundTransparency = 1
-	step.Font = Enum.Font.GothamMedium
-	step.TextSize = 11
-	step.TextColor3 = C.SUB
-	step.TextXAlignment = Enum.TextXAlignment.Left
-	step.Text = "Listo para inyectar"
-	step.ZIndex = 404
-	step.Parent = card
-	U.loadStep = step
-
-	local pct = Instance.new("TextLabel")
-	pct.AnchorPoint = Vector2.new(1, 1)
-	pct.Position = UDim2.new(1, -18, 1, -92)
-	pct.Size = UDim2.fromOffset(60, 14)
-	pct.BackgroundTransparency = 1
-	pct.Font = Enum.Font.GothamBold
-	pct.TextSize = 11
-	pct.TextColor3 = C.ACCENT_L
-	pct.TextXAlignment = Enum.TextXAlignment.Right
-	pct.Text = "0%"
-	pct.ZIndex = 404
-	pct.Parent = card
-	U.loadPct = pct
-
-	local bar = Instance.new("Frame")
-	bar.AnchorPoint = Vector2.new(0, 1)
-	bar.Position = UDim2.new(0, 18, 1, -74)
-	bar.Size = UDim2.new(1, -36, 0, 5)
-	bar.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
-	bar.BorderSizePixel = 0
-	bar.ZIndex = 404
-	bar.Parent = card
-	F.rounded(bar, 9999)
-
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.new(0, 0, 1, 0)
-	fill.BackgroundColor3 = C.ACCENT
-	fill.BorderSizePixel = 0
-	fill.ZIndex = 405
-	fill.Parent = bar
-	F.rounded(fill, 9999)
-	U.loadBarFill = fill
-
-	local inj = Instance.new("TextButton")
-	inj.AnchorPoint = Vector2.new(0, 1)
-	inj.Position = UDim2.new(0, 18, 1, -16)
-	inj.Size = UDim2.new(0.6, -27, 0, 44)
-	inj.BackgroundColor3 = C.ACCENT
-	inj.BorderSizePixel = 0
-	inj.Font = Enum.Font.GothamBold
-	inj.TextSize = 15
-	inj.TextColor3 = C.WHITE
-	inj.Text = "INJECT"
-	inj.AutoButtonColor = false
-	inj.ZIndex = 404
-	inj.Parent = card
-	F.rounded(inj, 10)
-	F.pressFx(inj)
-	inj.MouseButton1Click:Connect(function() pcall(F.runInject) end)
-	U.loadInject = inj
-
-	local ex = Instance.new("TextButton")
-	ex.AnchorPoint = Vector2.new(0, 1)
-	ex.Position = UDim2.new(0.6, -9, 1, -16)
-	ex.Size = UDim2.new(0.4, -27, 0, 44)
-	ex.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
-	ex.BorderSizePixel = 0
-	ex.Font = Enum.Font.GothamBold
-	ex.TextSize = 14
-	ex.TextColor3 = C.SUB
-	ex.Text = "EXIT"
-	ex.AutoButtonColor = false
-	ex.ZIndex = 404
-	ex.Parent = card
-	F.rounded(ex, 10)
-	F.pressFx(ex)
-	ex.MouseButton1Click:Connect(function() pcall(F.hardExit) end)
-	U.loadExit = ex
-
-	local vp = F.getViewport()
-	local sc = math.clamp((vp.Y - 40) / cardH, 0.5, 1)
-	if vp.X < cardW + 40 then sc = math.min(sc, (vp.X - 30) / cardW) end
-	fit.Scale = sc
-end
--- ================= /LOADER =================
-
-State = {
+local State = {
 	Aimbot = false,
 	AimbotBots = false,
 	EspMaster = false,
@@ -1222,17 +451,12 @@ S.camAimChar = nil
 S.autoFireNext = 0
 S.autoFireHoldUntil = 0
 S.autoShots = 0
-S.remoteLast = 0
 
 S.pierceDepth = 0
 S.losInside = false
 
 S.bypassT, S.jitT, S.jit = 0, 0, 0
 S.hookIdle, S.voidT = 0, 0
-S.ownT = 0
-
-S.guard = { spd = 0, spdT = 0, hb = 0, hbT = 0, hp = 0, hpT = 0 }
-S.tpT = 0
 
 S.ghost = nil
 S.ghostCam = nil
@@ -1273,40 +497,31 @@ T.dt = 1 / 60
 -- ================= BYPASS / STEALTH (HARDENED) =================
 function F.bypassOn() return CONFIG.BypassLevel ~= "Off" end
 
--- gethui primero: invisible para scripts del juego.
--- PlayerGui solo como ultimo recurso.
 function F.guiCandidates()
 	local t = {}
-	local hidden
 	if typeof(gethui) == "function" then
 		local o, h = pcall(gethui)
-		if o and h then hidden = h; t[#t + 1] = h end
+		if o and h then t[#t + 1] = h end
 	end
 	if typeof(get_hidden_gui) == "function" then
 		local o, h = pcall(get_hidden_gui)
-		if o and h and h ~= hidden then t[#t + 1] = h end
+		if o and h then t[#t + 1] = h end
 	end
 	local o1, cg = pcall(function() return game:GetService("CoreGui") end)
 	if o1 and cg then t[#t + 1] = cg end
-	if (not CONFIG.HiddenGui) or #t == 0 then
-		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if not pg then
-			local o2, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 5) end)
-			if o2 and p then pg = p end
-		end
-		if pg then t[#t + 1] = pg end
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		local o2, p = pcall(function() return LocalPlayer:WaitForChild("PlayerGui", 10) end)
+		if o2 and p then pg = p end
 	end
+	if pg then t[#t + 1] = pg end
 	return t
 end
 
 function F.attachGui(gui)
-	if not gui then return false end
 	for _, parent in ipairs(F.guiCandidates()) do
 		pcall(function() gui.Parent = parent end)
-		if gui.Parent then
-			pcall(function() gui.Enabled = true end)
-			return true
-		end
+		if gui.Parent then return true end
 	end
 	return false
 end
@@ -1366,23 +581,20 @@ local guiName = CONFIG.Stealth and STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAM
 local FLY_NAME  = CONFIG.Stealth and "BodyVelocity" or "FEKAS0Fly"
 local SPIN_NAME = CONFIG.Stealth and "BodyGyro" or "FEKAS0Spin"
 
-screenGui = Instance.new("ScreenGui")
+local screenGui = Instance.new("ScreenGui")
 screenGui.Name = guiName
 screenGui.IgnoreGuiInset = true
 screenGui.ResetOnSpawn = false
-screenGui.DisplayOrder = rng:NextInteger(180, 780)
+screenGui.DisplayOrder = CONFIG.BypassOrder and rng:NextInteger(180, 780) or 1000000
 screenGui.Enabled = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() screenGui.ClipToDeviceSafeArea = false end)
 
-if CONFIG.GuiAttrs then screenGui:SetAttribute("FEKAS0", true) end
+if CONFIG.BypassLevel ~= "Hard" then screenGui:SetAttribute("FEKAS0", true) end
 F.protectGui(screenGui)
 if not F.attachGui(screenGui) then error("no se pudo parentar el ScreenGui") end
-if not screenGui.Parent then error("ScreenGui sin padre tras attach") end
-screenGui.Enabled = true
 ENV.FEKAS0Gui = screenGui
 ENV.FEKAS0Owned = { screenGui }
-print("[FEKAS0] gui montada en " .. tostring(screenGui.Parent and screenGui.Parent.Name))
 
 function F.randomGuiName()
 	local n = STEALTH_NAMES[rng:NextInteger(1, #STEALTH_NAMES)]
@@ -1396,17 +608,19 @@ end
 
 function F.stealthScrub()
 	if not F.bypassOn() then return end
-	local stripAttrs = (not CONFIG.GuiAttrs) or CONFIG.BypassLevel == "Hard"
 	local hard = CONFIG.BypassLevel == "Hard"
 	pcall(function() screenGui.Name = F.randomGuiName() end)
 	pcall(function() screenGui.Archivable = not hard end)
 	local all = screenGui:GetDescendants()
-	if stripAttrs then
+	if hard then
 		pcall(function()
-			for n in pairs(screenGui:GetAttributes()) do
-				if n ~= "_bgBase" then screenGui:SetAttribute(n, nil) end
-			end
+			for n in pairs(screenGui:GetAttributes()) do screenGui:SetAttribute(n, nil) end
 		end)
+		for _, d in ipairs(all) do
+			pcall(function()
+				for k in pairs(d:GetAttributes()) do d:SetAttribute(k, nil) end
+			end)
+		end
 	end
 	for _, o in ipairs(all) do
 		pcall(function()
@@ -1443,6 +657,7 @@ function F.hookVerify()
 	end
 	if S.directHooksOK and S.raycastHook and Workspace.Raycast == S.raycastHook then intact = true end
 	if intact then return end
+	-- limpiar antes de reinstalar: evita apilar capas de hooks
 	pcall(F.removeSilentHooks)
 	pcall(F.installSilentHooks)
 end
@@ -1499,8 +714,7 @@ end
 
 function F.bypassStep(dt)
 	S.bypassT += dt
-	local interval = (CONFIG.BypassLevel == "Hard") and 8 or 3
-	if S.bypassT > interval then
+	if S.bypassT > 2 then
 		S.bypassT = 0
 		if CONFIG.BypassAudit then pcall(F.bypassAudit) else pcall(F.guiWatchdog) end
 	end
@@ -1511,60 +725,6 @@ function F.bypassStep(dt)
 		if S.jitT > 0.4 then
 			S.jitT = 0
 			S.jit = rng:NextNumber(-0.45, 0.45)
-		end
-	end
-end
-
--- Safe guard: si el servidor revierte lo que escribimos, bajamos solos
-function F.guardStep(dt)
-	if CONFIG.SafeGuard == false then return end
-	local g = S.guard
-	if State.Speed then
-		local hum = F.getHum()
-		if hum then
-			local want = F.speedLimit()
-			if math.abs(hum.WalkSpeed - want) > 10 then g.spd += 1 end
-		end
-		g.spdT += dt
-		if g.spdT > 3 then
-			if g.spd >= 4 then
-				CONFIG.SpeedMode = "Safe"
-				CONFIG.WalkSpeed = math.max(16, math.floor((S.baseWalk or 16) * 1.6))
-				pcall(F.refreshUI)
-				F.notify("Velocidad ajustada al servidor", false)
-			end
-			g.spd, g.spdT = 0, 0
-		end
-	end
-	if State.Hitbox then
-		local shrunk, total = 0, 0
-		local mul = CONFIG.HitboxExpand or 1.6
-		for part, s in pairs(hbSaved) do
-			total += 1
-			if part.Parent and (part.Size - s.Size * mul).Magnitude > 0.6 then shrunk += 1 end
-		end
-		if total > 0 and shrunk / total > 0.6 then g.hb += 1 end
-		g.hbT += dt
-		if g.hbT > 4 then
-			if g.hb >= 2 then
-				CONFIG.HitboxExpand = math.max(1.1, (CONFIG.HitboxExpand or 1.6) - 0.1)
-				pcall(F.refreshUI)
-				F.notify("Hitbox reducida (servidor)", false)
-			end
-			g.hb, g.hbT = 0, 0
-		end
-	end
-	if State.Immortal and CONFIG.ImmortalMode == "Raw" then
-		local hum = F.getHum()
-		if hum and hum.Health < hum.MaxHealth * 0.5 then g.hp += 1 end
-		g.hpT += dt
-		if g.hpT > 4 then
-			if g.hp >= 3 then
-				CONFIG.ImmortalMode = "Safe"
-				pcall(F.refreshUI)
-				F.notify("Immortal en modo seguro", false)
-			end
-			g.hp, g.hpT = 0, 0
 		end
 	end
 end
@@ -2271,13 +1431,13 @@ end
 
 function F.hitboxStep(dt)
 	if not State.Hitbox then return end
-	local mul = CONFIG.HitboxExpand or 1.0
+	local mul = CONFIG.HitboxExpand or 1.6
 	if mul <= 1.001 then
 		if next(hbSaved) then F.hitboxRestore() end
 		return
 	end
 	S.hbT = (S.hbT or 0) + (dt or 1 / 60)
-	if S.hbT < 0.3 then return end
+	if S.hbT < 0.25 then return end
 	S.hbT = 0
 	for part in pairs(hbSaved) do
 		if not part.Parent then hbSaved[part] = nil end
@@ -2305,12 +1465,6 @@ function F.hitboxStep(dt)
 			hbSaved[part] = nil
 		end
 	end
-	-- presupuesto de escritura por ciclo para no saturar
-	local budget = math.max(12, tonumber(CONFIG.WriteBudget) or 90)
-	local ownBudget = 6
-	local used = 0
-	local now = os.clock()
-	local ownOK = (now - (S.ownT or 0)) > 0.5
 	for part in pairs(live) do
 		local s = hbSaved[part]
 		if not s then
@@ -2318,20 +1472,17 @@ function F.hitboxStep(dt)
 			s = { Size = part.Size, Owner = okO and own or nil }
 			hbSaved[part] = s
 		end
-		if ownOK and ownBudget > 0 and not part.Anchored then
+		if not part.Anchored then
 			local okC, cur = pcall(function() return part:GetNetworkOwner() end)
 			if okC and cur ~= LocalPlayer then
 				pcall(function() part:SetNetworkOwner(LocalPlayer) end)
-				ownBudget -= 1
 			end
 		end
 		local goal = s.Size * mul
-		if (part.Size - goal).Magnitude > 0.01 and used < budget then
-			used += 1
+		if (part.Size - goal).Magnitude > 0.01 then
 			pcall(function() part.Size = goal end)
 		end
 	end
-	if ownOK then S.ownT = now end
 end
 
 -- ROLES
@@ -2767,7 +1918,7 @@ function F.pierceRaycast(origin, direction, params)
 	local cur = origin
 	local last = nil
 	for _ = 1, (CONFIG.IgnoreWallsMax or 12) do
-		local res = Workspace.Raycast(cur, unit * remaining, params)
+		local res = Workspace:Raycast(cur, unit * remaining, params)
 		if not res then F.pierceExit(); return last end
 		last = res
 		if F.charFromPart(res.Instance) then F.pierceExit(); return res end
@@ -2958,6 +2109,7 @@ function F.findTarget()
 		end
 	end
 
+	-- Recolecta candidatos por distancia en pantalla, LOS solo al mejor
 	local cands = S.cands
 	local n = 0
 	local total, inFov = 0, 0
@@ -3148,6 +2300,7 @@ function F.fadeIn(d)
 end
 
 -- Caja del ESP: columna central (arriba de la cabeza -> pies) + ancho de hombros.
+-- No usa esquinas de profundidad, asi que no se arrastra hacia abajo.
 function F.bodyBox(char)
 	local c = F.getCam()
 	if not c then return nil end
@@ -3236,6 +2389,7 @@ function F.drawEntry(key, char, label, isBot)
 	else
 		local jump = math.abs(bcx - d.sm[1]) + math.abs(bcy - d.sm[2])
 			+ math.abs(bw - d.sm[3]) + math.abs(bh - d.sm[4])
+		-- casi instantaneo: pega al objetivo en 1-2 frames
 		local k = jump > 90 and 1 or math.clamp((T.dt or 1 / 60) * 45, 0, 1)
 		d.sm[1] = d.sm[1] + (bcx - d.sm[1]) * k
 		d.sm[2] = d.sm[2] + (bcy - d.sm[2]) * k
@@ -3483,7 +2637,7 @@ end
 function F.speedLimit()
 	local v = tonumber(CONFIG.WalkSpeed) or 16
 	if CONFIG.SpeedMode == "Raw" then return v end
-	local cap = S.baseWalk * (CONFIG.SpeedMode == "Safe" and 1.8 or 3.2)
+	local cap = S.baseWalk * (CONFIG.SpeedMode == "Safe" and 2.0 or 3.5)
 	return math.min(v, cap)
 end
 
@@ -3898,7 +3052,7 @@ function F.ghostOff()
 	end
 	S.camMode = g.savedCamMode or "cframe"
 	CONFIG.Mode = g.savedMode or "Vectored"
-	CONFIG.AimEngine = g.savedEngine or "Camera"
+	CONFIG.AimEngine = g.savedEngine or "Auto"
 	pcall(F.refreshModeUI)
 	pcall(F.refreshUI)
 	if IS_MOBILE and U.flyUpBtn and U.flyDownBtn then
@@ -5595,7 +4749,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.4.0"
+versionLbl.Text = "FEKAS0 1.2.5"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -6218,7 +5372,7 @@ U.modeBtn.MouseButton1Click:Connect(function()
 	F.refreshModeUI()
 	F.notify("Mode: " .. CONFIG.Mode)
 end)
-U.engineBtn = F.makeButton(U.pageAimbot, "Engine: Camera", 3, 14)
+U.engineBtn = F.makeButton(U.pageAimbot, "Engine: Auto", 3, 14)
 U.engineBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.engineBtn)
 U.engineBtn.Visible = CONFIG.Mode == "Vectored"
@@ -6493,9 +5647,6 @@ task.spawn(function()
 end)
 
 function F.teleportTo(player)
-	local now = os.clock()
-	if now - (S.tpT or 0) < 0.35 then return end
-	S.tpT = now
 	local myChar = LocalPlayer.Character
 	local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	local theirChar = player.Character
@@ -6503,18 +5654,19 @@ function F.teleportTo(player)
 	if not myRoot or not theirRoot then return end
 	local goal = theirRoot.CFrame * CFrame.new(0, 0, 3)
 	local dist = (myRoot.Position - theirRoot.Position).Magnitude
-	local hum = myChar:FindFirstChildOfClass("Humanoid")
-	if hum then pcall(function() hum.Sit = false end) end
 	if CONFIG.TpSafe and dist > 250 then
-		local mid = myRoot.Position:Lerp(goal.Position, 0.5) + Vector3.new(0, 12, 0)
-		myRoot.CFrame = CFrame.new(mid)
-		task.wait(0.12)
+		local hum = myChar:FindFirstChildOfClass("Humanoid")
+		if hum then pcall(function() hum.Sit = false end) end
+		myRoot.CFrame = goal
+		task.wait(0.08)
 	end
 	myRoot.CFrame = goal
 	pcall(function()
 		myRoot.AssemblyLinearVelocity = Vector3.zero
 		myRoot.AssemblyAngularVelocity = Vector3.zero
 	end)
+	local hum = myChar:FindFirstChildOfClass("Humanoid")
+	if hum then pcall(function() hum.Sit = false end) end
 end
 
 local TP_W = IS_MOBILE and 250 or 300
@@ -6786,7 +5938,7 @@ F.makeToggle(U.pageMisc, 13, "Hitbox expander", function() return State.Hitbox e
 end)
 U.hitboxSlider = F.makeSlider(U.pageMisc, 14, "Hitbox x", function() return CONFIG.HitboxExpand end, function(v)
 	CONFIG.HitboxExpand = v
-end, 1.1, 3, 0.05, function(v) return string.format("%.2fx", v) end)
+end, 1.2, 3, 0.05, function(v) return string.format("%.2fx", v) end)
 U.hitboxModeBtn = F.makeButton(U.pageMisc, "Hitbox: " .. CONFIG.HitboxMode, 15, 14)
 U.hitboxModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.hitboxModeBtn)
@@ -6984,34 +6136,6 @@ F.makeToggle(U.pageConfig, 7, "Stream: keep menu", function() return CONFIG.Stre
 	pcall(F.applyStreamVis)
 end)
 
-F.makeSection(U.pageConfig, 8, "Adaptación", "L")
-U.modeSafeBtn = F.makeButton(U.pageConfig, "Techo: " .. (S.MODES[S.modeKey] and S.MODES[S.modeKey].name or "Auto"), 9)
-U.modeSafeBtn.TextColor3 = C.ACCENT_L
-F.regTextL(U.modeSafeBtn)
-U.modeSafeBtn.MouseButton1Click:Connect(function()
-	local i = 1
-	for k, v in ipairs(S.MODE_ORDER) do if v == S.modeKey then i = k end end
-	i = i % #S.MODE_ORDER + 1
-	S.modeKey = S.MODE_ORDER[i]
-	local m = S.MODES[S.modeKey]
-	U.modeSafeBtn.Text = "Techo: " .. m.name
-	pcall(F.applyProfile)
-	F.notify("Techo: " .. m.name)
-end)
-U.adaptLbl = F.makeLabelRow(U.pageConfig, 10, "rig ? · riesgo ?")
-U.reanalyzeBtn = F.makeButton(U.pageConfig, "Re-analizar juego", 11)
-U.reanalyzeBtn.TextColor3 = C.ACCENT_L
-F.regTextL(U.reanalyzeBtn)
-U.reanalyzeBtn.MouseButton1Click:Connect(function()
-	pcall(F.detectGame)
-	pcall(F.applyProfile)
-	F.notify("Riesgo: " .. tostring(S.adapt.risk) .. "% · rig " .. S.adapt.rig)
-end)
-F.makeToggle(U.pageConfig, 12, "Safe guard", function() return CONFIG.SafeGuard end, function(v) CONFIG.SafeGuard = v end)
-U.writeBudgetSlider = F.makeSlider(U.pageConfig, 13, "Escrituras por ciclo", function() return CONFIG.WriteBudget end, function(v)
-	CONFIG.WriteBudget = v
-end, 12, 600, 6, function(v) return tostring(math.floor(v + 0.5)) end)
-
 F.makeSection(U.pageConfig, 0, "Bypass", "R")
 U.bypassBtn = F.makeButton(U.pageConfig, "Bypass: " .. CONFIG.BypassLevel, 1)
 U.bypassBtn.TextColor3 = C.ACCENT_L
@@ -7028,15 +6152,9 @@ U.bypassBtn.MouseButton1Click:Connect(function()
 	if CONFIG.BypassLevel ~= "Off" then pcall(F.bypassAudit) end
 	F.notify("Bypass: " .. CONFIG.BypassLevel)
 end)
-U.hookModeBtn = F.makeButton(U.pageConfig, "Hook mode: " .. CONFIG.HookMode, 2)
-U.hookModeBtn.TextColor3 = C.ACCENT_L
-F.regTextL(U.hookModeBtn)
-U.hookModeBtn.MouseButton1Click:Connect(function()
-	pcall(F.removeSilentHooks)
-	CONFIG.HookMode = (CONFIG.HookMode == "Direct") and "Meta" or "Direct"
-	U.hookModeBtn.Text = "Hook mode: " .. CONFIG.HookMode
-	if CONFIG.Hooks or CONFIG.IgnoreWallsShots then pcall(F.installSilentHooks) end
-	F.notify("Hook mode: " .. CONFIG.HookMode)
+F.makeToggle(U.pageConfig, 2, "Bypass: DisplayOrder", function() return CONFIG.BypassOrder end, function(v)
+	CONFIG.BypassOrder = v
+	if v then pcall(F.rerollOrder) end
 end)
 F.makeToggle(U.pageConfig, 3, "Bypass: unhook idle", function() return CONFIG.BypassUnhook end, function(v)
 	CONFIG.BypassUnhook = v
@@ -7051,16 +6169,7 @@ F.makeToggle(U.pageConfig, 6, "Bypass: auditoria", function() return CONFIG.Bypa
 	CONFIG.BypassAudit = v
 	if v then pcall(F.bypassAudit) end
 end)
-F.makeToggle(U.pageConfig, 7, "GUI oculta (gethui)", function() return CONFIG.HiddenGui end, function(v)
-	CONFIG.HiddenGui = v
-	F.notify("Requiere reinjectar para moverse", v)
-end)
-F.makeToggle(U.pageConfig, 8, "GUI con atributos", function() return CONFIG.GuiAttrs end, function(v)
-	CONFIG.GuiAttrs = v
-	if v then pcall(function() screenGui:SetAttribute("FEKAS0", true) end)
-	else pcall(function() screenGui:SetAttribute("FEKAS0", nil) end) end
-end)
-U.bypassFixBtn = F.makeButton(U.pageConfig, "Bypass: reparar ahora", 9)
+U.bypassFixBtn = F.makeButton(U.pageConfig, "Bypass: reparar ahora", 7)
 U.bypassFixBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.bypassFixBtn)
 U.bypassFixBtn.MouseButton1Click:Connect(function()
@@ -7072,7 +6181,7 @@ U.bypassFixBtn.MouseButton1Click:Connect(function()
 	pcall(F.rerollOrder)
 	F.notify("Bypass reparado")
 end)
-U.speedModeBtn = F.makeButton(U.pageConfig, "Speed: " .. CONFIG.SpeedMode, 10)
+U.speedModeBtn = F.makeButton(U.pageConfig, "Speed: " .. CONFIG.SpeedMode, 8)
 U.speedModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.speedModeBtn)
 U.speedModeBtn.MouseButton1Click:Connect(function()
@@ -7084,10 +6193,10 @@ U.speedModeBtn.MouseButton1Click:Connect(function()
 	U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode
 	F.notify("Speed mode: " .. CONFIG.SpeedMode)
 end)
-U.speedAccelSlider = F.makeSlider(U.pageConfig, 11, "Speed: aceleracion", function() return CONFIG.SpeedAccel end, function(v)
+U.speedAccelSlider = F.makeSlider(U.pageConfig, 9, "Speed: aceleracion", function() return CONFIG.SpeedAccel end, function(v)
 	CONFIG.SpeedAccel = v
 end, 20, 800, 10, function(v) return tostring(math.floor(v + 0.5)) end)
-U.flyModeBtn = F.makeButton(U.pageConfig, "Fly: " .. CONFIG.FlyMode, 12)
+U.flyModeBtn = F.makeButton(U.pageConfig, "Fly: " .. CONFIG.FlyMode, 10)
 U.flyModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.flyModeBtn)
 U.flyModeBtn.MouseButton1Click:Connect(function()
@@ -7095,11 +6204,11 @@ U.flyModeBtn.MouseButton1Click:Connect(function()
 	U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode
 	F.notify("Fly mode: " .. CONFIG.FlyMode)
 end)
-U.noclipRadiusSlider = F.makeSlider(U.pageConfig, 13, "Noclip: radio", function() return CONFIG.NoclipRadius end, function(v)
+U.noclipRadiusSlider = F.makeSlider(U.pageConfig, 11, "Noclip: radio", function() return CONFIG.NoclipRadius end, function(v)
 	CONFIG.NoclipRadius = v
 end, 8, 60, 1, function(v) return tostring(math.floor(v + 0.5)) end)
-F.makeToggle(U.pageConfig, 14, "TP: modo seguro", function() return CONFIG.TpSafe end, function(v) CONFIG.TpSafe = v end)
-U.immortalModeBtn = F.makeButton(U.pageConfig, "Immortal: " .. CONFIG.ImmortalMode, 15)
+F.makeToggle(U.pageConfig, 12, "TP: modo seguro", function() return CONFIG.TpSafe end, function(v) CONFIG.TpSafe = v end)
+U.immortalModeBtn = F.makeButton(U.pageConfig, "Immortal: " .. CONFIG.ImmortalMode, 13)
 U.immortalModeBtn.TextColor3 = C.ACCENT_L
 F.regTextL(U.immortalModeBtn)
 U.immortalModeBtn.MouseButton1Click:Connect(function()
@@ -7107,8 +6216,8 @@ U.immortalModeBtn.MouseButton1Click:Connect(function()
 	U.immortalModeBtn.Text = "Immortal: " .. CONFIG.ImmortalMode
 	F.notify("Immortal: " .. CONFIG.ImmortalMode)
 end)
-F.makeToggle(U.pageConfig, 16, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
-F.makeToggle(U.pageConfig, 17, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
+F.makeToggle(U.pageConfig, 14, "Speed: valor variable", function() return CONFIG.SpeedJitter end, function(v) CONFIG.SpeedJitter = v end)
+F.makeToggle(U.pageConfig, 15, "Fly: liberar PlatformStand", function() return CONFIG.FlySafe end, function(v) CONFIG.FlySafe = v end)
 
 F.makeSection(U.pageConfig, 40, "Ajustes", "R")
 U.saveBtn = F.makeButton(U.pageConfig, "Save settings", 41)
@@ -7171,13 +6280,6 @@ function F.refreshUI()
 	if U.hitboxSoloBtn then U.hitboxSoloBtn.Visible = State.Hitbox end
 	if U.optLevelBtn then U.optLevelBtn.Text = "Optimizer: " .. CONFIG.OptLevel end
 	if U.nightDarkenBtn then U.nightDarkenBtn.Visible = State.NightSky end
-	if U.modeSafeBtn then
-		local m = S.MODES[S.modeKey]
-		U.modeSafeBtn.Text = "Techo: " .. (m and m.name or "Auto")
-	end
-	if U.adaptLbl then
-		U.adaptLbl.Text = "rig " .. S.adapt.rig .. " · riesgo " .. tostring(S.adapt.risk) .. "%"
-	end
 	if U.aimSpeedSlider and U.aimSpeedSlider.label then
 		if F.isMaxSpeed() then
 			U.aimSpeedSlider.label.Text = "MAX (lock)"
@@ -7199,7 +6301,6 @@ function F.refreshUI()
 	if U.ghostFarSlider then U.ghostFarSlider.row.Visible = CONFIG.GhostFar end
 	if U.ghostFarWallsBtn then U.ghostFarWallsBtn.Visible = CONFIG.GhostFar end
 	if U.bypassBtn then U.bypassBtn.Text = "Bypass: " .. CONFIG.BypassLevel end
-	if U.hookModeBtn then U.hookModeBtn.Text = "Hook mode: " .. CONFIG.HookMode end
 	if U.speedModeBtn then U.speedModeBtn.Text = "Speed: " .. CONFIG.SpeedMode end
 	if U.flyModeBtn then U.flyModeBtn.Text = "Fly: " .. CONFIG.FlyMode end
 	if U.immortalModeBtn then U.immortalModeBtn.Text = "Immortal: " .. CONFIG.ImmortalMode end
@@ -7208,7 +6309,7 @@ function F.refreshUI()
 end
 
 function F.collectConfig()
-	local data = { CONFIG = {}, State = {}, accent = C.accentIndex, mode = S.modeKey }
+	local data = { CONFIG = {}, State = {}, accent = C.accentIndex }
 	for k, v in pairs(CONFIG) do
 		local t = type(v)
 		if t == "number" or t == "string" or t == "boolean" then data.CONFIG[k] = v end
@@ -7257,10 +6358,8 @@ function F.applyConfig(data)
 	CONFIG.GhostFarRange = math.clamp(tonumber(CONFIG.GhostFarRange) or 400, 50, 900)
 	CONFIG.HighFpsCap = math.clamp(tonumber(CONFIG.HighFpsCap) or 240, 60, 1000)
 	CONFIG.HighFpsRadius = math.clamp(tonumber(CONFIG.HighFpsRadius) or 120, 40, 500)
-	CONFIG.WriteBudget = math.clamp(tonumber(CONFIG.WriteBudget) or 90, 12, 600)
 	if CONFIG.Mode ~= "Vectored" and CONFIG.Mode ~= "Silent" then CONFIG.Mode = "Vectored" end
 	if CONFIG.MagnetMode ~= "Always" and CONFIG.MagnetMode ~= "OnShoot" then CONFIG.MagnetMode = "OnShoot" end
-	if CONFIG.HookMode ~= "Direct" and CONFIG.HookMode ~= "Meta" then CONFIG.HookMode = "Direct" end
 
 	local okBL = false
 	for _, v in ipairs({ "Off", "Soft", "Hard" }) do if v == CONFIG.BypassLevel then okBL = true end end
@@ -7278,7 +6377,7 @@ function F.applyConfig(data)
 
 	local okEng = false
 	for _, v in ipairs(S.ENGINE_ORDER) do if v == CONFIG.AimEngine then okEng = true end end
-	if not okEng then CONFIG.AimEngine = "Camera" end
+	if not okEng then CONFIG.AimEngine = "Auto" end
 	if CONFIG.AimEngine == "Camera" then S.camMode = "cframe"
 	elseif CONFIG.AimEngine == "Forced" then S.camMode = "forced"
 	elseif CONFIG.AimEngine == "Silent" then S.camMode = "silent"; CONFIG.Mode = "Silent"
@@ -7290,8 +6389,6 @@ function F.applyConfig(data)
 	local okLvl = false
 	for _, v in ipairs(S.OPT_LEVELS) do if v == CONFIG.OptLevel then okLvl = true end end
 	if not okLvl then CONFIG.OptLevel = "Medium" end
-
-	if type(data.mode) == "string" and S.MODES[data.mode] then S.modeKey = data.mode end
 
 	if type(data.accent) == "number" then
 		C.accentIndex = math.clamp(data.accent, 1, #C.accents)
@@ -7859,23 +6956,8 @@ end)
 
 F.setTab("ESP")
 setThemeUI(false)
-State.MenuOpen = true
-S.anim.s = 1
-U.main.Visible = true
-pcall(F.applyMenuTransform)
-print("[FEKAS0] ui lista")
-
-pcall(F.buildLoader)
-if not (U.loader and U.loader.Parent and U.loadCard and U.loadCard.Parent) then
-	pcall(function() if U.loader then U.loader:Destroy() end end)
-	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
-	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
-	U.main.Visible = true
-	pcall(F.applyProfile)
-	print("[FEKAS0] loader no disponible, plan aplicado directo")
-else
-	print("[FEKAS0] loader montado")
-end
+State.MenuOpen = false
+F.setMenuOpen(true)
 
 task.defer(function()
 	task.wait(0.35)
@@ -7894,17 +6976,10 @@ task.defer(function()
 	pcall(F.bypassAudit)
 end)
 
-task.delay(4, function() pcall(F.stealthScrub) end)
+task.delay(3, function() pcall(F.stealthScrub) end)
 
 task.delay(1.5, function()
 	pcall(function()
-		if U.loader and not U.loader.Parent then
-			U.loader = nil
-			U.main.Visible = true
-			State.MenuOpen = true
-			pcall(F.applyProfile)
-		end
-		U.main.Visible = true
 		if U.main.AbsoluteSize.X < 40 or U.main.AbsoluteSize.Y < 40 then
 			U.uiScale.Scale = 1
 			S.anim.s = 1
@@ -7915,6 +6990,7 @@ task.delay(1.5, function()
 			T.lastVp = nil
 			F.applyLayout()
 		end
+		U.main.Visible = true
 	end)
 end)
 
@@ -8002,7 +7078,6 @@ local function buildMouseProxy()
 	})
 end
 
--- solo en modo Meta: toca el metatable del Mouse
 function F.installMouseHook()
 	if S.mouseMetaHooked or not realMouse then return end
 	if typeof(getrawmetatable) ~= "function" then return end
@@ -8036,124 +7111,14 @@ function F.installMouseHook()
 	S.mouseMetaHooked = true
 end
 
--- MODO DIRECT (por defecto): sombrea funciones, metatable limpio
-function F.installDirectHooks()
-	if S.directHooksOK then return end
-	pcall(function()
-		local origRaycast = Workspace.Raycast
-		if type(origRaycast) == "function" then
-			local fn = function(self, origin, direction, params)
-				if CALLER_CHECK and checkcaller() then return origRaycast(self, origin, direction, params) end
-				if (S.pierceDepth or 0) > 0 then return origRaycast(self, origin, direction, params) end
-				if F.pierceActive() then
-					return F.pierceRaycast(origin, F.redirectDir(origin, direction), params)
-				end
-				if not F.silentAllows() then return origRaycast(self, origin, direction, params) end
-				return origRaycast(self, origin, F.redirectDir(origin, direction), params)
-			end
-			if F.installHook(Workspace, "Raycast", fn) then
-				S.raycastHook = fn
-				S.directHooksOK = true
-			end
-		end
-		local o1 = Workspace.FindPartOnRayWithIgnoreList
-		if type(o1) == "function" then
-			F.installHook(Workspace, "FindPartOnRayWithIgnoreList", function(self, ray, list, a, b)
-				if CALLER_CHECK and checkcaller() then return o1(self, ray, list, a, b) end
-				if (S.pierceDepth or 0) > 0 then return o1(self, ray, list, a, b) end
-				if F.pierceActive() then
-					return F.pierceRay(Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
-				end
-				if not F.silentAllows() then return o1(self, ray, list, a, b) end
-				return o1(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
-			end)
-		end
-		local o2 = Workspace.FindPartOnRay
-		if type(o2) == "function" then
-			F.installHook(Workspace, "FindPartOnRay", function(self, ray, a, b, c)
-				if CALLER_CHECK and checkcaller() then return o2(self, ray, a, b, c) end
-				if not F.silentAllows() then return o2(self, ray, a, b, c) end
-				return o2(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), a, b, c)
-			end)
-		end
-		local o3 = Workspace.FindPartOnRayWithWhitelist
-		if type(o3) == "function" then
-			F.installHook(Workspace, "FindPartOnRayWithWhitelist", function(self, ray, list, a)
-				if CALLER_CHECK and checkcaller() then return o3(self, ray, list, a) end
-				if not F.silentAllows() then return o3(self, ray, list, a) end
-				return o3(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a)
-			end)
-		end
-		local o4 = Workspace.Spherecast
-		if type(o4) == "function" then
-			F.installHook(Workspace, "Spherecast", function(self, origin, radius, direction, params)
-				if CALLER_CHECK and checkcaller() then return o4(self, origin, radius, direction, params) end
-				if not F.silentAllows() then return o4(self, origin, radius, direction, params) end
-				return o4(self, origin, radius, F.redirectDir(origin, direction), params)
-			end)
-		end
-		local o5 = Workspace.Blockcast
-		if type(o5) == "function" then
-			F.installHook(Workspace, "Blockcast", function(self, cf, size, direction, params)
-				if CALLER_CHECK and checkcaller() then return o5(self, cf, size, direction, params) end
-				if not F.silentAllows() then return o5(self, cf, size, direction, params) end
-				return o5(self, cf, size, F.redirectDir(cf.Position, direction), params)
-			end)
-		end
-		local o6 = Workspace.GetPartBoundsInBox
-		if type(o6) == "function" then
-			F.installHook(Workspace, "GetPartBoundsInBox", function(self, cf, size, params)
-				if CALLER_CHECK and checkcaller() then return o6(self, cf, size, params) end
-				if not (S.aimPos and CONFIG.SilentArea and F.silentAllows()) then return o6(self, cf, size, params) end
-				return o6(self, CFrame.new(S.aimPos) * (cf - cf.Position), size, params)
-			end)
-		end
-		local o7 = Workspace.GetPartBoundsInRadius
-		if type(o7) == "function" then
-			F.installHook(Workspace, "GetPartBoundsInRadius", function(self, pos, radius, params)
-				if CALLER_CHECK and checkcaller() then return o7(self, pos, radius, params) end
-				if not (S.aimPos and CONFIG.SilentArea and F.silentAllows()) then return o7(self, pos, radius, params) end
-				return o7(self, S.aimPos, radius, params)
-			end)
-		end
-		local c = F.getCam()
-		if c then
-			local ov = c.ScreenPointToRay
-			if type(ov) == "function" then
-				F.installHook(c, "ScreenPointToRay", function(self, x, y)
-					local r = ov(self, x, y)
-					if CALLER_CHECK and checkcaller() then return r end
-					if not F.silentAllows() then return r end
-					return Ray.new(r.Origin, F.redirectDir(r.Origin, r.Direction))
-				end)
-			end
-			local ovp = c.ViewportPointToRay
-			if type(ovp) == "function" then
-				F.installHook(c, "ViewportPointToRay", function(self, x, y)
-					local r = ovp(self, x, y)
-					if CALLER_CHECK and checkcaller() then return r end
-					if not F.silentAllows() then return r end
-					return Ray.new(r.Origin, F.redirectDir(r.Origin, r.Direction))
-				end)
-			end
-		end
-		if S.mouseProxy then
-			F.installHook(LocalPlayer, "GetMouse", function()
-				if CALLER_CHECK and checkcaller() then return realMouse end
-				if F.silentAllows() then return S.mouseProxy end
-				return realMouse
-			end)
-		end
-	end)
-end
+function F.installSilentHooks()
+	if S.namecallHooked or S.directHooksOK then return end
+	buildMouseProxy()
+	F.installMouseHook()
 
--- MODO META: hookmetamethod sobre __namecall
-function F.installMetaHooks()
-	if S.namecallHooked then return end
 	pcall(function()
 		local function body(self, ...)
 			local m = getnamecallmethod()
-			if CALLER_CHECK and checkcaller() then return S.oldNamecall(self, ...) end
 			if m == "GetMouse" then
 				if S.mouseProxy and S.aimActive and CONFIG.Hooks and F.silentAllows() then
 					return S.mouseProxy
@@ -8230,6 +7195,13 @@ function F.installMetaHooks()
 					local pos, radius, params = ...
 					if typeof(pos) ~= "Vector3" then return S.oldNamecall(self, ...) end
 					return S.oldNamecall(self, S.aimPos, radius, params)
+				elseif m == "FindPartsInRegion3" or m == "FindPartsInRegion3WithIgnoreList"
+					or m == "FindPartsInRegion3WithWhiteList" then
+					if not (CONFIG.SilentArea and F.silentAllows()) then return S.oldNamecall(self, ...) end
+					local reg, a, b, c = ...
+					if typeof(reg) ~= "Region3" then return S.oldNamecall(self, ...) end
+					local half = reg.Size * 0.5
+					return S.oldNamecall(self, Region3.new(S.aimPos - half, S.aimPos + half), a, b, c)
 				end
 			end
 			return S.oldNamecall(self, ...)
@@ -8267,17 +7239,103 @@ function F.installMetaHooks()
 		end
 		error("no hook", 0)
 	end)
-end
 
-function F.installSilentHooks()
-	if S.namecallHooked or S.directHooksOK then return end
-	buildMouseProxy()
-	if CONFIG.HookMode == "Meta" then
-		F.installMouseHook()
-		F.installMetaHooks()
-	end
 	if not S.namecallHooked then
-		F.installDirectHooks()
+		pcall(function()
+			local origRaycast = Workspace.Raycast
+			if type(origRaycast) == "function" then
+				local fn = function(self, origin, direction, params)
+					if (S.pierceDepth or 0) > 0 then return origRaycast(self, origin, direction, params) end
+					if F.pierceActive() then
+						return F.pierceRaycast(origin, F.redirectDir(origin, direction), params)
+					end
+					if not F.silentAllows() then return origRaycast(self, origin, direction, params) end
+					return origRaycast(self, origin, F.redirectDir(origin, direction), params)
+				end
+				if F.installHook(Workspace, "Raycast", fn) then
+					S.raycastHook = fn
+					S.directHooksOK = true
+				end
+			end
+			local o1 = Workspace.FindPartOnRayWithIgnoreList
+			if type(o1) == "function" then
+				F.installHook(Workspace, "FindPartOnRayWithIgnoreList", function(self, ray, list, a, b)
+					if (S.pierceDepth or 0) > 0 then return o1(self, ray, list, a, b) end
+					if F.pierceActive() then
+						return F.pierceRay(Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
+					end
+					if not F.silentAllows() then return o1(self, ray, list, a, b) end
+					return o1(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a, b)
+				end)
+			end
+			local o2 = Workspace.FindPartOnRay
+			if type(o2) == "function" then
+				F.installHook(Workspace, "FindPartOnRay", function(self, ray, a, b, c)
+					if not F.silentAllows() then return o2(self, ray, a, b, c) end
+					return o2(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), a, b, c)
+				end)
+			end
+			local o3 = Workspace.FindPartOnRayWithWhitelist
+			if type(o3) == "function" then
+				F.installHook(Workspace, "FindPartOnRayWithWhitelist", function(self, ray, list, a)
+					if not F.silentAllows() then return o3(self, ray, list, a) end
+					return o3(self, Ray.new(ray.Origin, F.redirectDir(ray.Origin, ray.Direction)), list, a)
+				end)
+			end
+			local o4 = Workspace.Spherecast
+			if type(o4) == "function" then
+				F.installHook(Workspace, "Spherecast", function(self, origin, radius, direction, params)
+					if not F.silentAllows() then return o4(self, origin, radius, direction, params) end
+					return o4(self, origin, radius, F.redirectDir(origin, direction), params)
+				end)
+			end
+			local o5 = Workspace.Blockcast
+			if type(o5) == "function" then
+				F.installHook(Workspace, "Blockcast", function(self, cf, size, direction, params)
+					if not F.silentAllows() then return o5(self, cf, size, direction, params) end
+					return o5(self, cf, size, F.redirectDir(cf.Position, direction), params)
+				end)
+			end
+			local o6 = Workspace.GetPartBoundsInBox
+			if type(o6) == "function" then
+				F.installHook(Workspace, "GetPartBoundsInBox", function(self, cf, size, params)
+					if not (S.aimPos and CONFIG.SilentArea and F.silentAllows()) then return o6(self, cf, size, params) end
+					return o6(self, CFrame.new(S.aimPos) * (cf - cf.Position), size, params)
+				end)
+			end
+			local o7 = Workspace.GetPartBoundsInRadius
+			if type(o7) == "function" then
+				F.installHook(Workspace, "GetPartBoundsInRadius", function(self, pos, radius, params)
+					if not (S.aimPos and CONFIG.SilentArea and F.silentAllows()) then return o7(self, pos, radius, params) end
+					return o7(self, S.aimPos, radius, params)
+				end)
+			end
+			local c = F.getCam()
+			if c then
+				local ov = c.ScreenPointToRay
+				if type(ov) == "function" then
+					F.installHook(c, "ScreenPointToRay", function(self, x, y)
+						local r = ov(self, x, y)
+						if not F.silentAllows() then return r end
+						return Ray.new(r.Origin, F.redirectDir(r.Origin, r.Direction))
+					end)
+				end
+				local ovp = c.ViewportPointToRay
+				if type(ovp) == "function" then
+					F.installHook(c, "ViewportPointToRay", function(self, x, y)
+						local r = ovp(self, x, y)
+						if not F.silentAllows() then return r end
+						return Ray.new(r.Origin, F.redirectDir(r.Origin, r.Direction))
+					end)
+				end
+			end
+			if S.mouseProxy then
+				F.installHook(LocalPlayer, "GetMouse", function()
+					if F.silentAllows() then return S.mouseProxy end
+					return realMouse
+				end)
+			end
+		end)
 	end
 end
 
@@ -8530,14 +7588,7 @@ function F.pressFire(hold)
 
 	if method == "Activate" then viaActivate(); return end
 	if method == "Click" then if not viaClick() then viaActivate() end; return end
-	if method == "Remote" then
-		if os.clock() - (S.remoteLast or 0) > 0.05 and F.fireRemote(tool) then
-			S.remoteLast = os.clock()
-			return
-		end
-		if not viaClick() then viaActivate() end
-		return
-	end
+	if method == "Remote" then if not F.fireRemote(tool) then viaActivate() end; return end
 
 	local fired = viaClick()
 	viaActivate()
@@ -8634,7 +7685,6 @@ function F.stepRaw(dt)
 	pcall(F.updateFilter)
 	pcall(F.applyLayout)
 	pcall(F.bypassStep, dt)
-	pcall(F.guardStep, dt)
 
 	if State.NoClip then pcall(F.noclipStep, dt) end
 	if State.Spin then
@@ -8644,12 +7694,12 @@ function F.stepRaw(dt)
 	if State.Immortal then pcall(F.immortalStep) end
 	if State.Hitbox then pcall(F.hitboxStep, dt) end
 
-	local espBudget = S.plan and S.plan.espFps or 60
+	-- ESP cada frame (preciso). Solo baja a medio ritmo si el frame se cae o el Optimizer esta en Max
 	local needEsp = true
-	if espBudget < 60 then
+	if (T.dt or 0) > 0.055 then
 		S.espSkip += 1
-		needEsp = (S.espSkip % math.max(1, math.floor(60 / espBudget)) == 0)
-	elseif (T.dt or 0) > 0.055 then
+		needEsp = (S.espSkip % 2 == 0)
+	elseif State.Optimizer and F.optLevel() == "Max" then
 		S.espSkip += 1
 		needEsp = (S.espSkip % 2 == 0)
 	end
@@ -8743,9 +7793,9 @@ function F.stepRaw(dt)
 			local hk = "fail"
 			if S.namecallHooked then hk = "namecall" elseif S.directHooksOK then hk = "direct" end
 			U.statusLabel.Text = string.format(
-				"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | eng:%s fail:%d | risk:%d | fps:%d",
+				"obj:%d fov:%d esp:%d bots:%d fire:%s | scr:%dx%d | hook:%s | eng:%s fail:%d | fps:%d",
 				S.dbgTargets, S.dbgInFov, S.dbgEsp, #botCache, firing and "yes" or "no",
-				SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, S.camMode, S.camFail, S.adapt.risk, math.floor(T.fps + 0.5)
+				SCREEN_SIZE.X, SCREEN_SIZE.Y, hk, S.camMode, S.camFail, math.floor(T.fps + 0.5)
 			)
 			U.statusLabel.Visible = not CONFIG.StreamMode
 		else
@@ -8780,7 +7830,6 @@ function F.stepRaw(dt)
 			if State.NightSky then tags[#tags + 1] = "NIGHT" end
 			if State.FpsUnlock then tags[#tags + 1] = "FPS 120" end
 			if F.bypassOn() then tags[#tags + 1] = "BYPASS/" .. CONFIG.BypassLevel end
-			tags[#tags + 1] = "TECHO/" .. (S.MODES[S.modeKey] and S.MODES[S.modeKey].name or "?")
 			U.statusLabel.Text = "FEKAS0" .. (#tags > 0 and "  |  " .. table.concat(tags, "  ") or "")
 			U.statusLabel.Visible = #tags > 0 and not CONFIG.StreamMode
 		end
@@ -8915,17 +7964,11 @@ local boundOK = pcall(function()
 end)
 if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 
-pcall(function()
-	game:BindToClose(function()
-		pcall(F.saveConfig)
-	end)
-end)
-
 pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.4.0 loaded")
+print("[FEKAS0] v1.2.5 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
@@ -8961,39 +8004,30 @@ end, function(e)
 end)
 
 if not ok then
-	print("[FEKAS0] ERROR: " .. tostring(err))
-	local parents = {}
-	local plr = game:GetService("Players").LocalPlayer
-	local pg = plr and plr:FindFirstChildOfClass("PlayerGui")
-	if pg then parents[#parents + 1] = pg end
-	local o2, cg = pcall(function() return game:GetService("CoreGui") end)
-	if o2 and cg then parents[#parents + 1] = cg end
-	local o1, hui = pcall(function() return gethui() end)
-	if o1 and hui then parents[#parents + 1] = hui end
-
-	local holder = Instance.new("ScreenGui")
-	holder.Name = "FEKAS0Err"
-	holder.ResetOnSpawn = false
-	holder.DisplayOrder = 2147483647
-
-	local l = Instance.new("TextLabel")
-	l.Size = UDim2.new(1, -20, 0, 320)
-	l.Position = UDim2.fromOffset(10, 60)
-	l.BackgroundColor3 = Color3.fromRGB(45, 8, 18)
-	l.BorderSizePixel = 0
-	l.TextColor3 = Color3.fromRGB(255, 140, 160)
-	l.Font = Enum.Font.Code
-	l.TextSize = 12
-	l.TextWrapped = true
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.TextYAlignment = Enum.TextYAlignment.Top
-	l.Text = "[FEKAS0] " .. tostring(err)
-	l.ZIndex = 9999
-	l.Parent = holder
-
-	for _, p in ipairs(parents) do
-		pcall(function() holder.Parent = p end)
-		if holder.Parent then break end
+	local pg
+	local o, hui = pcall(function() return gethui() end)
+	if o and hui then pg = hui end
+	if not pg then pg = game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui") end
+	if pg then
+		local holder = Instance.new("ScreenGui")
+		holder.Name = "FEKAS0Err"
+		holder.ResetOnSpawn = false
+		holder.DisplayOrder = 2147483647
+		holder.Parent = pg
+		local l = Instance.new("TextLabel")
+		l.Size = UDim2.new(1, -20, 0, 260)
+		l.Position = UDim2.fromOffset(10, 60)
+		l.BackgroundColor3 = Color3.fromRGB(45, 8, 18)
+		l.BorderSizePixel = 0
+		l.TextColor3 = Color3.fromRGB(255, 140, 160)
+		l.Font = Enum.Font.Code
+		l.TextSize = 12
+		l.TextWrapped = true
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextYAlignment = Enum.TextYAlignment.Top
+		l.Text = "[FEKAS0] " .. tostring(err)
+		l.ZIndex = 9999
+		l.Parent = holder
 	end
 	warn("[FEKAS0] " .. tostring(err))
 end
