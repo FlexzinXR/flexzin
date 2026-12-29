@@ -311,6 +311,359 @@ local CONFIG = {
 	HighFpsRadius = 120,
 }
 
+-- ================= LOADER v1.3.0 =================
+S.injecting = false
+S.profIndex = 1
+
+S.PROFILES = {
+	{ id = "universal", name = "Universal", desc = "Balanceado, sirve en cualquier juego",
+		cfg = { FOV = 160, AimSpeed = 140, AimSmooth = 26, MaxDistance = 500, AimPart = "Head",
+			EspDistance = 500, EspVisColor = true, HitboxExpand = 1.6, LineMode = "Top",
+			Mode = "Vectored", AimMode = "Automatic", AutoFire = false },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, Notifs = true } },
+	{ id = "lite", name = "Lite / gama baja", desc = "Mínimo peso, ideal en celular",
+		cfg = { FOV = 150, AimSpeed = 110, AimSmooth = 30, MaxDistance = 300, AimPart = "Head",
+			EspDistance = 220, EspVisColor = false, LineMode = "Top", Mode = "Vectored" },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, Notifs = true } },
+	{ id = "mm2", name = "Murder Mystery 2", desc = "Roles, asesino y sheriff", place = 142823291,
+		cfg = { FOV = 140, AimSpeed = 160, MaxDistance = 300, AimPart = "Head", EspDistance = 400 },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true,
+			EspRoles = true, RoleNotify = true, Notifs = true } },
+	{ id = "arsenal", name = "Arsenal", desc = "Aim rápido + auto fire", place = 286090429,
+		cfg = { FOV = 120, AimSpeed = 220, MaxDistance = 400, AimPart = "Head",
+			EspDistance = 350, AutoFire = true, AutoFireDelay = 0.12 },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, Notifs = true } },
+	{ id = "phantom", name = "Phantom Forces", desc = "Equipos + distancia larga", place = 292439477,
+		cfg = { FOV = 90, AimSpeed = 150, MaxDistance = 500, AimPart = "Head",
+			EspDistance = 500, TeamCheck = true, EspTeamCheck = true },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, EspHealth = true } },
+	{ id = "bedwars", name = "BedWars", desc = "Equipos marcados, sin aliados", place = 6872265039,
+		cfg = { FOV = 140, AimSpeed = 170, MaxDistance = 400, AimPart = "Head",
+			EspDistance = 300, TeamCheck = true, EspTeamCheck = true },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, Notifs = true } },
+	{ id = "dahood", name = "Da Hood", desc = "Alcance y FOV amplios", place = 2788229376,
+		cfg = { FOV = 210, AimSpeed = 200, MaxDistance = 500, AimPart = "Head",
+			EspDistance = 500, AutoFire = false },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, EspHealth = true } },
+	{ id = "bloxfruits", name = "Blox Fruits", desc = "Hitbox + ESP de vida", place = 2753915549,
+		cfg = { FOV = 180, AimSpeed = 180, MaxDistance = 500, AimPart = "Head",
+			EspDistance = 400, HitboxExpand = 2 },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspHealth = true, Notifs = true } },
+	{ id = "doors", name = "Doors", desc = "Solo ESP, sin aim", place = 6516141723,
+		cfg = { EspDistance = 250, EspVisColor = false, LineMode = "Top" },
+		st = { EspMaster = true, EspBox = true, EspName = true, EspDist = true } },
+	{ id = "combat", name = "Combat Warriors", desc = "Corto alcance, golpe rápido", place = 3453541507,
+		cfg = { FOV = 150, AimSpeed = 200, MaxDistance = 300, AimPart = "Head",
+			EspDistance = 300, AutoFire = true, AutoFireDelay = 0.1 },
+		st = { Aimbot = true, EspMaster = true, EspBox = true, EspName = true, Notifs = true } },
+}
+
+S.INJECT_STEPS = {
+	"Verificando entorno…", "Leyendo servicios…", "Calibrando viewport…",
+	"Cargando perfil…", "Aplicando configuración…", "Preparando ESP…",
+	"Enlazando aimbot…", "Montando hooks…", "Aplicando bypass…",
+	"Optimizando GUI…", "Escaneando armas…", "Sincronizando equipos…",
+	"Refrescando interfaz…", "Listo",
+}
+
+function F.applyProfile(p)
+	if not p then return end
+	for k, v in pairs(p.cfg or {}) do
+		if CONFIG[k] ~= nil and type(CONFIG[k]) == type(v) then CONFIG[k] = v end
+	end
+	for k, v in pairs(p.st or {}) do
+		if State[k] ~= nil and type(State[k]) == type(v) then State[k] = v end
+	end
+	pcall(F.refreshUI)
+	if State.Speed then pcall(F.applySpeed, true) end
+	if State.Fly then pcall(F.enableFly) end
+	if State.FastFire or State.NoReload then pcall(F.scanWeapon) end
+	pcall(F.setCamMode, CONFIG.Mode == "Silent" and "silent"
+		or ((typeof(mousemoverel) == "function") and "mouse" or "cframe"), false)
+	if CONFIG.Hooks or CONFIG.IgnoreWallsShots then pcall(F.installSilentHooks) end
+end
+
+function F.hardExit()
+	S.closing = true
+	if ENV.FEKAS0Unload then pcall(ENV.FEKAS0Unload)
+	else pcall(function() screenGui:Destroy() end) end
+end
+
+function F.runInject()
+	if S.injecting then return end
+	S.injecting = true
+	local prof = S.PROFILES[S.profIndex]
+	if U.loadInject then
+		U.loadInject.Text = "INJECTANDO…"
+		U.loadInject.BackgroundTransparency = 0.45
+	end
+	if U.loadExit then U.loadExit.Active = false end
+	local total = #S.INJECT_STEPS
+	for i = 1, total do
+		if not U.loader or not U.loader.Parent then return end
+		if U.loadStep then U.loadStep.Text = S.INJECT_STEPS[i] end
+		if U.loadBarFill then
+			F.tween(U.loadBarFill, { Size = UDim2.new(i / total, 0, 1, 0) }, 0.16)
+		end
+		if U.loadPct then U.loadPct.Text = tostring(math.floor((i / total) * 100)) .. "%" end
+		if i == 4 then pcall(F.applyProfile, prof) end
+		if i == 8 then pcall(F.calibrateGui) end
+		if i == 10 then pcall(F.applyLayout) end
+		if i == 12 then pcall(F.recomputeDisc) end
+		task.wait(0.06 + (i % 4) * 0.035)
+	end
+	task.wait(0.12)
+	F.tween(U.loader, { BackgroundTransparency = 1 }, 0.28)
+	if U.loadCard then F.tween(U.loadCard, { BackgroundTransparency = 1 }, 0.28) end
+	task.wait(0.3)
+	if U.loader then U.loader:Destroy() end
+	U.loader, U.loadCard, U.loadInject, U.loadExit = nil, nil, nil, nil
+	U.loadStep, U.loadBarFill, U.loadPct = nil, nil, nil
+	State.MenuOpen = false
+	F.setMenuOpen(true)
+	F.notify("Perfil cargado: " .. (prof and prof.name or "Universal"))
+end
+
+function F.buildLoader()
+	if U.loader then return end
+	S.profIndex = 1
+	for i, p in ipairs(S.PROFILES) do
+		if p.place and p.place == game.PlaceId then S.profIndex = i; break end
+	end
+
+	local ov = Instance.new("Frame")
+	ov.Name = "Loader"
+	ov.Size = UDim2.fromScale(1, 1)
+	ov.BackgroundColor3 = Color3.fromRGB(4, 4, 6)
+	ov.BackgroundTransparency = 0.06
+	ov.BorderSizePixel = 0
+	ov.ZIndex = 400
+	ov.Parent = screenGui
+	U.loader = ov
+
+	local cardW = IS_MOBILE and 292 or 430
+	local cardH = IS_MOBILE and 424 or 468
+	local card = Instance.new("Frame")
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	card.Size = UDim2.fromOffset(cardW, cardH)
+	card.ZIndex = 402
+	card.Parent = ov
+	F.glassify(card, 16, Color3.fromRGB(10, 10, 14), 0.02)
+	U.loadCard = card
+	local fit = Instance.new("UIScale")
+	fit.Scale = 1
+	fit.Parent = card
+
+	local t = Instance.new("TextLabel")
+	t.Position = UDim2.fromOffset(20, 16)
+	t.Size = UDim2.new(1, -40, 0, 30)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = IS_MOBILE and 24 or 26
+	t.TextColor3 = C.WHITE
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.Text = "FEKAS0"
+	t.ZIndex = 404
+	t.Parent = card
+
+	local v = Instance.new("TextLabel")
+	v.Position = UDim2.fromOffset(20, 46)
+	v.Size = UDim2.new(1, -40, 0, 14)
+	v.BackgroundTransparency = 1
+	v.Font = Enum.Font.GothamMedium
+	v.TextSize = 11
+	v.TextColor3 = C.ACCENT_L
+	v.TextXAlignment = Enum.TextXAlignment.Left
+	v.Text = "v1.3.0  ·  elige perfil de juego"
+	v.ZIndex = 404
+	v.Parent = card
+
+	local div = Instance.new("Frame")
+	div.Position = UDim2.fromOffset(20, 70)
+	div.Size = UDim2.new(1, -40, 0, 1)
+	div.BackgroundColor3 = C.LINE
+	div.BorderSizePixel = 0
+	div.ZIndex = 404
+	div.Parent = card
+
+	local list = Instance.new("ScrollingFrame")
+	list.Position = UDim2.fromOffset(14, 82)
+	list.Size = UDim2.new(1, -28, 1, -236)
+	list.BackgroundTransparency = 1
+	list.BorderSizePixel = 0
+	list.ScrollBarThickness = 3
+	list.ScrollBarImageColor3 = C.ACCENT
+	list.CanvasSize = UDim2.new()
+	pcall(function() list.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+	list.ZIndex = 403
+	list.Parent = card
+	local lay = Instance.new("UIListLayout")
+	lay.Padding = UDim.new(0, 6)
+	lay.SortOrder = Enum.SortOrder.LayoutOrder
+	lay.Parent = list
+
+	local btns = {}
+	local function renderSel()
+		for i, b in ipairs(btns) do
+			local on = (i == S.profIndex)
+			b.BackgroundColor3 = on and C.ACCENT_D or Color3.fromRGB(20, 20, 26)
+			b.BackgroundTransparency = on and 0.1 or 0.05
+			local s = b:FindFirstChildOfClass("UIStroke")
+			if s then
+				s.Color = on and C.ACCENT or Color3.fromRGB(255, 255, 255)
+				s.Transparency = on and 0.3 or 0.9
+			end
+			local n = b:FindFirstChild("pn")
+			if n then n.TextColor3 = on and C.WHITE or C.TEXT end
+		end
+	end
+
+	for i, p in ipairs(S.PROFILES) do
+		local b = Instance.new("TextButton")
+		b.LayoutOrder = i
+		b.Size = UDim2.new(1, 0, 0, 44)
+		b.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+		b.BackgroundTransparency = 0.05
+		b.BorderSizePixel = 0
+		b.Text = ""
+		b.AutoButtonColor = false
+		b.ZIndex = 404
+		b.Parent = list
+		F.rounded(b, 9)
+		local s = Instance.new("UIStroke")
+		s.Color = Color3.fromRGB(255, 255, 255)
+		s.Thickness = 1
+		s.Transparency = 0.9
+		s.Parent = b
+		F.pressFx(b)
+
+		local n = Instance.new("TextLabel")
+		n.Name = "pn"
+		n.Position = UDim2.fromOffset(12, 6)
+		n.Size = UDim2.new(1, -24, 0, 16)
+		n.BackgroundTransparency = 1
+		n.Font = Enum.Font.GothamBold
+		n.TextSize = 13
+		n.TextColor3 = C.TEXT
+		n.TextXAlignment = Enum.TextXAlignment.Left
+		n.TextTruncate = Enum.TextTruncate.AtEnd
+		n.Text = p.name
+		n.ZIndex = 405
+		n.Parent = b
+
+		local d = Instance.new("TextLabel")
+		d.Position = UDim2.fromOffset(12, 23)
+		d.Size = UDim2.new(1, -24, 0, 14)
+		d.BackgroundTransparency = 1
+		d.Font = Enum.Font.GothamMedium
+		d.TextSize = 10
+		d.TextColor3 = C.SUB
+		d.TextXAlignment = Enum.TextXAlignment.Left
+		d.TextTruncate = Enum.TextTruncate.AtEnd
+		d.Text = p.desc
+		d.ZIndex = 405
+		d.Parent = b
+
+		btns[i] = b
+		b.MouseButton1Click:Connect(function()
+			if S.injecting then return end
+			S.profIndex = i
+			renderSel()
+		end)
+	end
+	renderSel()
+
+	local step = Instance.new("TextLabel")
+	step.AnchorPoint = Vector2.new(0, 1)
+	step.Position = UDim2.new(0, 18, 1, -92)
+	step.Size = UDim2.new(1, -90, 0, 14)
+	step.BackgroundTransparency = 1
+	step.Font = Enum.Font.GothamMedium
+	step.TextSize = 11
+	step.TextColor3 = C.SUB
+	step.TextXAlignment = Enum.TextXAlignment.Left
+	step.Text = "Listo para inyectar"
+	step.ZIndex = 404
+	step.Parent = card
+	U.loadStep = step
+
+	local pct = Instance.new("TextLabel")
+	pct.AnchorPoint = Vector2.new(1, 1)
+	pct.Position = UDim2.new(1, -18, 1, -92)
+	pct.Size = UDim2.fromOffset(60, 14)
+	pct.BackgroundTransparency = 1
+	pct.Font = Enum.Font.GothamBold
+	pct.TextSize = 11
+	pct.TextColor3 = C.ACCENT_L
+	pct.TextXAlignment = Enum.TextXAlignment.Right
+	pct.Text = "0%"
+	pct.ZIndex = 404
+	pct.Parent = card
+	U.loadPct = pct
+
+	local bar = Instance.new("Frame")
+	bar.AnchorPoint = Vector2.new(0, 1)
+	bar.Position = UDim2.new(0, 18, 1, -74)
+	bar.Size = UDim2.new(1, -36, 0, 5)
+	bar.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+	bar.BorderSizePixel = 0
+	bar.ZIndex = 404
+	bar.Parent = card
+	F.rounded(bar, 9999)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(0, 0, 1, 0)
+	fill.BackgroundColor3 = C.ACCENT
+	fill.BorderSizePixel = 0
+	fill.ZIndex = 405
+	fill.Parent = bar
+	F.rounded(fill, 9999)
+	U.loadBarFill = fill
+
+	local inj = Instance.new("TextButton")
+	inj.AnchorPoint = Vector2.new(0, 1)
+	inj.Position = UDim2.new(0, 18, 1, -16)
+	inj.Size = UDim2.new(0.6, -27, 0, 44)
+	inj.BackgroundColor3 = C.ACCENT
+	inj.BorderSizePixel = 0
+	inj.Font = Enum.Font.GothamBold
+	inj.TextSize = 15
+	inj.TextColor3 = C.WHITE
+	inj.Text = "INJECT"
+	inj.AutoButtonColor = false
+	inj.ZIndex = 404
+	inj.Parent = card
+	F.rounded(inj, 10)
+	F.pressFx(inj)
+	inj.MouseButton1Click:Connect(function() pcall(F.runInject) end)
+	U.loadInject = inj
+
+	local ex = Instance.new("TextButton")
+	ex.AnchorPoint = Vector2.new(0, 1)
+	ex.Position = UDim2.new(0.6, -9, 1, -16)
+	ex.Size = UDim2.new(0.4, -27, 0, 44)
+	ex.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+	ex.BorderSizePixel = 0
+	ex.Font = Enum.Font.GothamBold
+	ex.TextSize = 14
+	ex.TextColor3 = C.SUB
+	ex.Text = "EXIT"
+	ex.AutoButtonColor = false
+	ex.ZIndex = 404
+	ex.Parent = card
+	F.rounded(ex, 10)
+	F.pressFx(ex)
+	ex.MouseButton1Click:Connect(function() pcall(F.hardExit) end)
+	U.loadExit = ex
+
+	local vp = F.getViewport()
+	local sc = math.clamp((vp.Y - 40) / cardH, 0.5, 1)
+	if vp.X < cardW + 40 then sc = math.min(sc, (vp.X - 30) / cardW) end
+	fit.Scale = sc
+end
+-- ================= /LOADER =================
+
 local State = {
 	Aimbot = false,
 	AimbotBots = false,
@@ -4749,7 +5102,7 @@ versionLbl.Font = Enum.Font.GothamMedium
 versionLbl.TextSize = 10
 versionLbl.TextColor3 = C.SUB
 versionLbl.TextXAlignment = Enum.TextXAlignment.Center
-versionLbl.Text = "FEKAS0 1.2.5"
+versionLbl.Text = "FEKAS0 1.3.0"
 versionLbl.ZIndex = 9
 versionLbl.Parent = U.main
 F.regSub(versionLbl)
@@ -6957,7 +7310,8 @@ end)
 F.setTab("ESP")
 setThemeUI(false)
 State.MenuOpen = false
-F.setMenuOpen(true)
+U.main.Visible = false
+pcall(F.buildLoader)
 
 task.defer(function()
 	task.wait(0.35)
@@ -6990,7 +7344,7 @@ task.delay(1.5, function()
 			T.lastVp = nil
 			F.applyLayout()
 		end
-		U.main.Visible = true
+		if not U.loader then U.main.Visible = true end
 	end)
 end)
 
@@ -7968,7 +8322,7 @@ pcall(F.captureBaseline)
 pcall(F.scanBots)
 pcall(F.scanToolsFire)
 pcall(F.recomputeDisc)
-print("[FEKAS0] v1.2.5 loaded")
+print("[FEKAS0] v1.3.0 loaded")
 
 ENV.FEKAS0Unload = function()
 	S.closing = true
