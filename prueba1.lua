@@ -8741,8 +8741,11 @@ local boundOK = pcall(function()
 end)
 if not boundOK then F.bind(RunService.RenderStepped, F.step) end
 
-F.bind(game.OnClose, function()
-	pcall(F.saveConfig)
+-- FIX: OnClose es un callback, no un evento -> BindToClose
+pcall(function()
+	game:BindToClose(function()
+		pcall(F.saveConfig)
+	end)
 end)
 
 pcall(F.captureBaseline)
